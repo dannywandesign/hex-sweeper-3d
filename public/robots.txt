@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dannywandesign.github.io/hex-sweeper-3d/sitemap.xml

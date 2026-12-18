@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createHexGrid,
+  hexToWorld,
+  worldToHex,
+  oppositeDir,
+  hexCorners,
+  dirNormal,
+  HEX_APOTHEM_WORLD,
+} from '../src/hex.js';
+import {
+  DIFFICULTIES,
+  generateSolvableBoard,
+  solveLogically,
+  getLogicalHint,
+} from '../src/solver.js';
+
+test('hex grid size and round-trip world coordinates', () => {
+  const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127 };
+  for (const [radiusStr, expected] of Object.entries(expectedCounts)) {
+    const r = Number(radiusStr);
+    const grid = createHexGrid(r);
+    assert.equal(grid.size, expected, `radius ${r} should have ${expected} cells`);
+
+    for (const cell of grid.values()) {
+      const { x, z } = hexToWorld(cell.q, cell.r);
+      const back = worldToHex(x, z);
+      assert.equal(back.key, cell.key, `round-trip failed for ${cell.key}`);
+
+      // Verify neighbor symmetry
+      for (let dir = 0; dir < 6; dir++) {
+        const nKey = cell.neighborByDir[dir];
+        if (nKey) {
+          const neighbor = grid.get(nKey);
+          assert.equal(neighbor.neighborByDir[oppositeDir(dir)], cell.key);
+          const nw = hexToWorld(neighbor.q, neighbor.r);
+          const dist = Math.hypot(nw.x - x, nw.z - z);
+          assert.ok(Math.abs(dist - 2 * HEX_APOTHEM_WORLD) < 1e-6);
+        }
+      }
+    }
+  }
+});
+
+test('hex wall midpoints match axial direction normals', () => {
+  const corners = hexCorners(0, 0);
+  // Corner edge i -> (i+1)%6 should align with directions [0, 5, 4, 3, 2, 1]
+  const expectedDirForEdge = [0, 5, 4, 3, 2, 1];
+  for (let i = 0; i < 6; i++) {
+    const c1 = corners[i];
+    const c2 = corners[(i + 1) % 6];
+    const mx = (c1.x + c2.x) / 2;
+    const mz = (c1.z + c2.z) / 2;
+    const len = Math.hypot(mx, mz);
+    assert.ok(Math.abs(len - HEX_APOTHEM_WORLD) < 1e-6);
+    const n = dirNormal(expectedDirForEdge[i]);
+    assert.ok(Math.abs(mx / len - n.x) < 1e-6);
+    assert.ok(Math.abs(mz / len - n.z) < 1e-6);
+  }
+});
+
+test('board generator produces 100% logically solvable boards across all difficulties', () => {
+  for (const diffId of Object.keys(DIFFICULTIES)) {
+    const startMs = performance.now();
+    const trials = 12;
+    let totalMines = 0;
+    let totalDeductions = 0;
+
+    for (let i = 0; i < trials; i++) {
+      const board = generateSolvableBoard(diffId, 1000 + i * 73);
+      assert.equal(board.mines.has(board.startKey), false, 'start must not be a mine');
+      assert.equal(board.mines.has(board.goalKey), false, 'goal must not be a mine');
+      assert.equal(board.clues.get(board.startKey), 0, 'start must have 0 adjacent mines');
+      assert.ok(board.shortestPath && board.shortestPath.length >= 2, 'must have a valid path');
+
+      const solved = solveLogically(board.cells, board.clues, board.startKey, board.goalKey);
+      assert.equal(solved.consistent, true, 'solver state must be consistent');
+      assert.equal(solved.reachedGoal, true, `board ${diffId} seed ${1000 + i * 73} must be logically solvable`);
+
+      // Verify solver never makes a false deduction
+      for (const safeKey of solved.knownSafe) {
+        assert.equal(board.mines.has(safeKey), false, `solver wrongly marked mine ${safeKey} safe`);
+      }
+      for (const mineKey of solved.knownMines) {
+        assert.equal(board.mines.has(mineKey), true, `solver wrongly marked safe ${mineKey} mine`);
+      }
+
+      totalMines += board.mines.size;
+      totalDeductions += solved.mineDeductions;
+    }
+
+    const elapsedMs = performance.now() - startMs;
+    console.log(
+      `[${diffId}] ${trials} boards generated in ${elapsedMs.toFixed(1)}ms ` +
+        `(avg ${(elapsedMs / trials).toFixed(1)}ms, avg mines ${(totalMines / trials).toFixed(1)}, avg deductions ${(totalDeductions / trials).toFixed(1)})`
+    );
+  }
+});
+
+test('logical hint guides player without cheating and detects wrong flags', () => {
+  const board = generateSolvableBoard('medium', 4242);
+  const visited = new Set([board.startKey]);
+  const flags = new Set();
+
+  // At start (clue 0), hint should identify a safe neighbor
+  const firstHint = getLogicalHint(board.cells, board.clues, visited, flags, board.goalKey);
+  assert.ok(firstHint, 'should find a hint from start');
+  assert.equal(firstHint.type, 'safe');
+  assert.equal(board.mines.has(firstHint.cell), false);
+
+  // If player flags that safe cell, hint should warn them!
+  flags.add(firstHint.cell);
+  const wrongFlagHint = getLogicalHint(board.cells, board.clues, visited, flags, board.goalKey);
+  assert.equal(wrongFlagHint.type, 'wrong-flag');
+  assert.equal(wrongFlagHint.cell, firstHint.cell);
+});

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper</title>
+    <meta
+      name="description"
+      content="Play Hex Sweeper 3D free in your browser — a first-person 3D hexagonal room-to-room Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths."
+    />
+    <meta
+      name="keywords"
+      content="Hex Sweeper 3D, 3D Minesweeper, Honeycomb Maze game, hexagonal minesweeper, browser 3D puzzle game, no-guess minesweeper"
+    />
+    <meta name="author" content="dannywandesign" />
+    <link rel="canonical" href="https://dannywandesign.github.io/hex-sweeper-3d/" />
+    <meta property="og:title" content="Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper" />
+    <meta
+      property="og:description"
+      content="Navigate from Start to Exit through a 3D hexagonal honeycomb of rooms using Minesweeper logic — 100% solvable without guessing."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://dannywandesign.github.io/hex-sweeper-3d/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Hex Sweeper 3D — 3D Honeycomb Minesweeper" />
+    <meta
+      name="twitter:description"
+      content="First-person 3D hexagonal room-to-room Minesweeper with guaranteed no-guess solvable paths."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070b14'/%3E%3Cpolygon points='32,8 53,20 53,44 32,56 11,44 11,20' fill='%230f172a' stroke='%2322d3ee' stroke-width='4'/%3E%3Ctext x='32' y='40' text-anchor='middle' fill='%2322d3ee' font-family='sans-serif' font-weight='800' font-size='26'%3E3D%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="viewport"></div>
+
+    <!-- Center Crosshair -->
+    <div id="crosshair" aria-hidden="true">
+      <div class="ch-dot"></div>
+      <div class="ch-ring"></div>
+    </div>
+
+    <!-- Top-Left HUD: Title, Difficulty, Stats & Current Room Readout -->
+    <aside id="hud-left" class="hud-panel">
+      <div class="brand-row">
+        <div class="brand">
+          <span class="hex-icon">⬡</span>
+          <div>
+            <h1>HEX SWEEPER 3D</h1>
+            <p class="subtitle">No-Guess Honeycomb Minesweeper</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <select id="difficulty-select" aria-label="Maze size">
+          <option value="small">Small (37 Rooms)</option>
+          <option value="medium" selected>Medium (61 Rooms)</option>
+          <option value="large">Large (91 Rooms)</option>
+          <option value="honeycomb">Honeycomb (127 Rooms)</option>
+        </select>
+        <button id="btn-new" class="btn btn-primary" title="Generate a fresh solvable maze (R)">New</button>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">EXPLORED</span>
+          <span id="stat-explored" class="stat-val">0 / 0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">BOMBS / FLAGS</span>
+          <span id="stat-flags" class="stat-val">0 / 0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">TIME</span>
+          <span id="stat-time" class="stat-val">00:00</span>
+        </div>
+      </div>
+
+      <div id="room-readout" class="room-readout">
+        <div id="room-clue-badge" class="clue-badge">0</div>
+        <div class="room-readout-info">
+          <div id="room-title" class="room-title">START CHAMBER</div>
+          <div id="room-sub" class="room-sub">0 adjacent bombs</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Top-Right HUD: Interactive 2D Hex Minimap + Quick Actions -->
+    <aside id="hud-right" class="hud-panel">
+      <div class="map-header">
+        <div class="map-title">
+          <span>HEX RADAR</span>
+          <span id="exit-bearing" class="bearing-pill">EXIT →</span>
+        </div>
+        <div class="map-actions">
+          <button id="btn-hint" class="btn btn-icon" title="Logical Hint (H)">Hint</button>
+          <button id="btn-map-mode" class="btn btn-icon" title="Toggle Map Size (M)">Expand</button>
+          <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
+        </div>
+      </div>
+      <div id="minimap-wrap" class="minimap-wrap">
+        <canvas id="minimap-canvas"></canvas>
+      </div>
+      <div class="map-legend">
+        <span><i class="dot dot-start"></i>Start</span>
+        <span><i class="dot dot-goal"></i>Exit ★</span>
+        <span><i class="dot dot-flag"></i>Flag</span>
+        <span class="legend-tip">Right-click map to flag</span>
+      </div>
+    </aside>
+
+    <!-- Bottom Contextual Interaction Prompt & Toast -->
+    <div id="bottom-hud">
+      <div id="toast" class="toast hidden"></div>
+      <div id="door-prompt" class="door-prompt hidden"></div>
+      <div id="controls-bar" class="controls-bar">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Mouse</kbd> / <kbd>←→</kbd> Look</span>
+        <span><kbd>Click</kbd> / <kbd>E</kbd> Open Door</span>
+        <span><kbd>Right-Click</kbd> / <kbd>F</kbd> Flag Bomb</span>
+        <span><kbd>H</kbd> Hint</span>
+        <span><kbd>M</kbd> Map</span>
+      </div>
+    </div>
+
+    <!-- Start / Pause Overlay -->
+    <div id="overlay-start" class="modal-backdrop">
+      <div class="modal-card">
+        <div class="modal-badge">⬡ GUARANTEED NO-GUESS EDITION</div>
+        <h2>Hex Sweeper 3D</h2>
+        <p class="modal-desc">
+          Navigate from the green <strong>Start</strong> chamber to the golden <strong>Exit ★</strong>
+          through a 3D honeycomb of hexagonal rooms — without opening a bomb room.
+        </p>
+        <ul class="rules-list">
+          <li><strong>6 Walls = 6 Neighbors:</strong> Each room's number tells you how many of its directly connected doors hide a bomb.</li>
+          <li><strong>Flag Suspected Doors:</strong> Right-click (or press <kbd>F</kbd>) on any closed door to lock it with a red bomb warning so you can't open it by mistake.</li>
+          <li><strong>100% Fair Deduction:</strong> Every maze is verified by a logical solver — there is always a logically deducible safe path to the Exit with zero guessing required.</li>
+        </ul>
+        <div class="modal-actions">
+          <button id="btn-play" class="btn btn-primary btn-lg">Enter the Maze</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Win / Lose Overlay -->
+    <div id="overlay-end" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div id="end-badge" class="modal-badge">STATUS</div>
+        <h2 id="end-title">Maze Complete</h2>
+        <p id="end-desc" class="modal-desc"></p>
+        <div id="end-stats" class="end-stats"></div>
+        <div class="modal-actions">
+          <button id="btn-retry-same" class="btn btn-secondary">Retry Same Maze</button>
+          <button id="btn-play-again" class="btn btn-primary btn-lg">New Maze</button>
+          <button id="btn-inspect" class="btn btn-ghost">Inspect Map</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Re-open banner when inspecting after game over/win -->
+    <div id="inspect-bar" class="inspect-bar hidden">
+      <span id="inspect-status">Inspecting revealed maze</span>
+      <button id="btn-inspect-retry" class="btn btn-secondary">Retry Same</button>
+      <button id="btn-inspect-new" class="btn btn-primary">New Maze</button>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
