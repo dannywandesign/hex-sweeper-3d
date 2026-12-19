@@ -214,25 +214,33 @@ export class HexMinimap {
       ctx.restore();
     }
 
-    // Draw player live position & directional FOV cone
+    // Draw player live position (with FOV cone only if yaw is provided)
     const pMapX = offsetX + (playerPos.x / HEX_RADIUS_WORLD) * scale;
     const pMapY = offsetY + (playerPos.z / HEX_RADIUS_WORLD) * scale;
-    const fx = -Math.sin(yaw);
-    const fz = -Math.cos(yaw);
-    const lookAngle = Math.atan2(fz, fx);
 
-    // FOV cone
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(pMapX, pMapY);
-    ctx.arc(pMapX, pMapY, scale * 1.45, lookAngle - 0.52, lookAngle + 0.52);
-    ctx.closePath();
-    const coneGrad = ctx.createRadialGradient(pMapX, pMapY, 1, pMapX, pMapY, scale * 1.45);
-    coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
-    coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0.0)');
-    ctx.fillStyle = coneGrad;
-    ctx.fill();
-    ctx.restore();
+    if (typeof yaw === 'number') {
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      const lookAngle = Math.atan2(fz, fx);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pMapX, pMapY);
+      ctx.arc(pMapX, pMapY, scale * 1.45, lookAngle - 0.52, lookAngle + 0.52);
+      ctx.closePath();
+      const coneGrad = ctx.createRadialGradient(pMapX, pMapY, 1, pMapX, pMapY, scale * 1.45);
+      coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
+      coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0.0)');
+      ctx.fillStyle = coneGrad;
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.beginPath();
+      ctx.arc(pMapX, pMapY, Math.max(6, scale * 0.52), 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
     // Player dot
     ctx.beginPath();

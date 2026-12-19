@@ -111,3 +111,41 @@ export function dirNormal(dir) {
 export function edgeKey(k1, k2) {
   return k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
 }
+
+/**
+ * Finds the shortest room-to-room path from `fromKey` to `toKey`
+ * where every intermediate room is in `visited` (and `toKey` may either be
+ * in `visited` or be an unvisited frontier neighbor adjacent to `visited`).
+ */
+export function shortestExploredPath(cells, visited, fromKey, toKey) {
+  if (!cells.has(fromKey) || !cells.has(toKey)) return null;
+  if (fromKey === toKey) return [fromKey];
+
+  const queue = [fromKey];
+  const prev = new Map([[fromKey, null]]);
+  let head = 0;
+
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const cell = cells.get(cur);
+    for (const nKey of cell.neighbors) {
+      if (prev.has(nKey)) continue;
+      if (nKey === toKey) {
+        const path = [toKey];
+        let node = cur;
+        while (node !== null) {
+          path.push(node);
+          node = prev.get(node);
+        }
+        return path.reverse();
+      }
+      if (visited.has(nKey)) {
+        prev.set(nKey, cur);
+        queue.push(nKey);
+      }
+    }
+  }
+
+  return null;
+}
+

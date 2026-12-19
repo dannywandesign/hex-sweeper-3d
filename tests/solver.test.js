@@ -7,6 +7,7 @@ import {
   oppositeDir,
   hexCorners,
   dirNormal,
+  shortestExploredPath,
   HEX_APOTHEM_WORLD,
 } from '../src/hex.js';
 import {
@@ -114,4 +115,21 @@ test('logical hint guides player without cheating and detects wrong flags', () =
   const wrongFlagHint = getLogicalHint(board.cells, board.clues, visited, flags, board.goalKey);
   assert.equal(wrongFlagHint.type, 'wrong-flag');
   assert.equal(wrongFlagHint.cell, firstHint.cell);
+});
+
+test('shortestExploredPath routes character only through visited rooms to frontier or visited targets', () => {
+  const grid = createHexGrid(3);
+  const visited = new Set(['-3,0', '-2,0', '-1,0']);
+
+  // Reachable visited target
+  const pathToVis = shortestExploredPath(grid, visited, '-3,0', '-1,0');
+  assert.deepEqual(pathToVis, ['-3,0', '-2,0', '-1,0']);
+
+  // Reachable frontier target adjacent to -1,0
+  const pathToFrontier = shortestExploredPath(grid, visited, '-3,0', '0,0');
+  assert.deepEqual(pathToFrontier, ['-3,0', '-2,0', '-1,0', '0,0']);
+
+  // Unreachable deep target not adjacent to visited
+  const unreachable = shortestExploredPath(grid, visited, '-3,0', '2,0');
+  assert.equal(unreachable, null);
 });

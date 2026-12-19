@@ -6,7 +6,7 @@
     <title>Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper</title>
     <meta
       name="description"
-      content="Play Hex Sweeper 3D free in your browser — a first-person 3D hexagonal room-to-room Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths."
+      content="Play Hex Sweeper 3D free in your browser — a third-person 3D hexagonal room-to-room Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths."
     />
     <meta
       name="keywords"
@@ -17,7 +17,7 @@
     <meta property="og:title" content="Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper" />
     <meta
       property="og:description"
-      content="Navigate from Start to Exit through a 3D hexagonal honeycomb of rooms using Minesweeper logic — 100% solvable without guessing."
+      content="Guide your explorer from Start to the golden Exit across a 3D honeycomb of hexagonal rooms using Minesweeper logic — 100% solvable without guessing."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://dannywandesign.github.io/hex-sweeper-3d/" />
@@ -25,7 +25,7 @@
     <meta name="twitter:title" content="Hex Sweeper 3D — 3D Honeycomb Minesweeper" />
     <meta
       name="twitter:description"
-      content="First-person 3D hexagonal room-to-room Minesweeper with guaranteed no-guess solvable paths."
+      content="Third-person point-and-click 3D hexagonal Minesweeper with guaranteed no-guess solvable paths."
     />
     <link
       rel="icon"
@@ -36,12 +36,6 @@
   </head>
   <body>
     <div id="viewport"></div>
-
-    <!-- Center Crosshair -->
-    <div id="crosshair" aria-hidden="true">
-      <div class="ch-dot"></div>
-      <div class="ch-ring"></div>
-    </div>
 
     <!-- Top-Left HUD: Title, Difficulty, Stats & Current Room Readout -->
     <aside id="hud-left" class="hud-panel">
@@ -71,7 +65,7 @@
           <span id="stat-explored" class="stat-val">0 / 0</span>
         </div>
         <div class="stat-box">
-          <span class="stat-label">BOMBS / FLAGS</span>
+          <span class="stat-label">FLAGS / BOMBS</span>
           <span id="stat-flags" class="stat-val">0 / 0</span>
         </div>
         <div class="stat-box">
@@ -89,16 +83,17 @@
       </div>
     </aside>
 
-    <!-- Top-Right HUD: Interactive 2D Hex Minimap + Quick Actions -->
-    <aside id="hud-right" class="hud-panel">
+    <!-- Top-Right HUD: Quick Tools & Collapsible 2D Radar -->
+    <aside id="hud-right" class="hud-panel hidden-map">
       <div class="map-header">
         <div class="map-title">
-          <span>HEX RADAR</span>
-          <span id="exit-bearing" class="bearing-pill">EXIT →</span>
+          <span id="exit-bearing" class="bearing-pill">★ EXIT: 8 ROOMS</span>
         </div>
         <div class="map-actions">
+          <button id="btn-flag-mode" class="btn btn-icon" title="Toggle Click-to-Flag Mode (F)">⚑ Flag: OFF</button>
           <button id="btn-hint" class="btn btn-icon" title="Logical Hint (H)">Hint</button>
-          <button id="btn-map-mode" class="btn btn-icon" title="Toggle Map Size (M)">Expand</button>
+          <button id="btn-recenter" class="btn btn-icon" title="Recenter Camera (C)">Reset View</button>
+          <button id="btn-map-mode" class="btn btn-icon" title="Toggle 2D Radar Map (M)">2D Map</button>
           <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
         </div>
       </div>
@@ -113,36 +108,70 @@
       </div>
     </aside>
 
-    <!-- Bottom Contextual Interaction Prompt & Toast -->
+    <!-- Bottom HUD: Toast, Hover Status & Expandable Keybinds / Controls Drawer -->
     <div id="bottom-hud">
       <div id="toast" class="toast hidden"></div>
-      <div id="door-prompt" class="door-prompt hidden"></div>
+      <div id="hover-status" class="hover-status hidden"></div>
+
+      <!-- Expandable Keybinds & Controls Panel -->
+      <div id="controls-drawer" class="controls-drawer hidden" role="region" aria-label="Controls and Keybinds">
+        <div class="drawer-header">
+          <span class="drawer-title">CONTROLS &amp; KEYBINDS</span>
+          <button id="btn-close-controls" class="btn btn-icon" aria-label="Collapse controls">Hide ▾</button>
+        </div>
+        <div class="drawer-grid">
+          <div class="drawer-col">
+            <h3>Point &amp; Click</h3>
+            <div class="kb-row"><kbd>Left-Click</kbd><span>Move piece to room / open sealed <strong class="c-cyan">?</strong> room</span></div>
+            <div class="kb-row"><kbd>Right-Click</kbd><span>Place or remove red <strong class="c-red">⚑ Bomb Flag</strong></span></div>
+            <div class="kb-row"><kbd>Left-Drag</kbd><span>Orbit / rotate 3D camera around maze</span></div>
+            <div class="kb-row"><kbd>Right / Mid-Drag</kbd><span>Pan camera across the honeycomb</span></div>
+            <div class="kb-row"><kbd>Scroll Wheel</kbd><span>Zoom camera in &amp; out</span></div>
+          </div>
+          <div class="drawer-col">
+            <h3>Keyboard Shortcuts</h3>
+            <div class="kb-row"><kbd>F</kbd><span>Toggle Click-to-Flag mode (great for trackpads)</span></div>
+            <div class="kb-row"><kbd>H</kbd><span>Show guaranteed logical deduction Hint</span></div>
+            <div class="kb-row"><kbd>C</kbd><span>Reset / recenter overhead camera</span></div>
+            <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate overhead view left / right</span></div>
+            <div class="kb-row"><kbd>M</kbd><span>Toggle 2D Radar overlay</span></div>
+            <div class="kb-row"><kbd>R</kbd><span>Generate a new solvable maze</span></div>
+            <div class="kb-row"><kbd>K</kbd> / <kbd>?</kbd><span>Expand or collapse this panel</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- High-Contrast Always-Visible Bottom Controls Bar -->
       <div id="controls-bar" class="controls-bar">
-        <span><kbd>WASD</kbd> Move</span>
-        <span><kbd>Mouse</kbd> / <kbd>←→</kbd> Look</span>
-        <span><kbd>Click</kbd> / <kbd>E</kbd> Open Door</span>
-        <span><kbd>Right-Click</kbd> / <kbd>F</kbd> Flag Bomb</span>
-        <span><kbd>H</kbd> Hint</span>
-        <span><kbd>M</kbd> Map</span>
+        <span class="ctrl-item"><kbd>Left-Click</kbd> Move / Open Room</span>
+        <span class="ctrl-sep">•</span>
+        <span class="ctrl-item"><kbd>Right-Click</kbd> Flag Bomb</span>
+        <span class="ctrl-sep">•</span>
+        <span class="ctrl-item"><kbd>Drag</kbd> Rotate View</span>
+        <span class="ctrl-sep">•</span>
+        <span class="ctrl-item"><kbd>Scroll</kbd> Zoom</span>
+        <button id="btn-toggle-controls" class="btn-controls-toggle" aria-expanded="false">
+          Keybinds &amp; Help ▴
+        </button>
       </div>
     </div>
 
-    <!-- Start / Pause Overlay -->
+    <!-- Start Overlay -->
     <div id="overlay-start" class="modal-backdrop">
       <div class="modal-card">
-        <div class="modal-badge">⬡ GUARANTEED NO-GUESS EDITION</div>
+        <div class="modal-badge">⬡ OVERHEAD 3D • GUARANTEED NO-GUESS</div>
         <h2>Hex Sweeper 3D</h2>
         <p class="modal-desc">
-          Navigate from the green <strong>Start</strong> chamber to the golden <strong>Exit ★</strong>
-          through a 3D honeycomb of hexagonal rooms — without opening a bomb room.
+          Guide your explorer from the emerald <strong>Start</strong> chamber to the golden <strong>Exit ★</strong>
+          by moving room to room through the honeycomb — without stepping into a bomb.
         </p>
         <ul class="rules-list">
-          <li><strong>6 Walls = 6 Neighbors:</strong> Each room's number tells you how many of its directly connected doors hide a bomb.</li>
-          <li><strong>Flag Suspected Doors:</strong> Right-click (or press <kbd>F</kbd>) on any closed door to lock it with a red bomb warning so you can't open it by mistake.</li>
-          <li><strong>100% Fair Deduction:</strong> Every maze is verified by a logical solver — there is always a logically deducible safe path to the Exit with zero guessing required.</li>
+          <li><strong>Point &amp; Click to Move:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to walk your piece there through the doors.</li>
+          <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
+          <li><strong>Flag Bomb Rooms:</strong> Right-click (or toggle <kbd>F</kbd> Flag Mode) to place a red 3D bomb flag so you can't click into it by mistake.</li>
         </ul>
         <div class="modal-actions">
-          <button id="btn-play" class="btn btn-primary btn-lg">Enter the Maze</button>
+          <button id="btn-play" class="btn btn-primary btn-lg">Start Navigating</button>
         </div>
       </div>
     </div>
@@ -157,14 +186,14 @@
         <div class="modal-actions">
           <button id="btn-retry-same" class="btn btn-secondary">Retry Same Maze</button>
           <button id="btn-play-again" class="btn btn-primary btn-lg">New Maze</button>
-          <button id="btn-inspect" class="btn btn-ghost">Inspect Map</button>
+          <button id="btn-inspect" class="btn btn-ghost">Inspect Board</button>
         </div>
       </div>
     </div>
 
     <!-- Floating Re-open banner when inspecting after game over/win -->
     <div id="inspect-bar" class="inspect-bar hidden">
-      <span id="inspect-status">Inspecting revealed maze</span>
+      <span id="inspect-status">Inspecting revealed honeycomb</span>
       <button id="btn-inspect-retry" class="btn btn-secondary">Retry Same</button>
       <button id="btn-inspect-new" class="btn btn-primary">New Maze</button>
     </div>
