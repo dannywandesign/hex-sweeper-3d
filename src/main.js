@@ -641,12 +641,19 @@ function closeTrollMenu() {
   trollMenuEl.classList.add('hidden');
 }
 
+function positionTrollMenuBelowRaceBar() {
+  const rect = raceBar.getBoundingClientRect();
+  const topPx = Math.max(72, Math.round(rect.bottom + 10));
+  trollMenuEl.style.top = `${topPx}px`;
+}
+
 function openTrollMenu() {
   if (!raceMode || raceType !== 'online' || won || gameOver || raceLockedCountdown) return;
   if (performance.now() < trollCooldownUntil) return;
   trollMenuOpen = true;
   pendingTrollId = null;
   renderTrollMenu();
+  positionTrollMenuBelowRaceBar();
   trollMenuEl.classList.remove('hidden');
 }
 
@@ -774,6 +781,8 @@ function renderTrollMenu() {
 }
 
 function showTrollAlertBanner(text, durationMs) {
+  const rect = raceBar.getBoundingClientRect();
+  trollAlertBannerEl.style.top = `${Math.max(74, Math.round(rect.bottom + 10))}px`;
   trollAlertBannerEl.textContent = text;
   trollAlertBannerEl.classList.remove('hidden');
   if (trollAlertTimer) clearTimeout(trollAlertTimer);
