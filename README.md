@@ -22,7 +22,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 
 ## Player Profile & Style
 Click **Profile** in the top-right corner to customize and save:
-- **Multiplayer Display Name & Profile Icon** (10 selectable icons shown on the top-right Profile button and in Multiplayer Waiting Rooms)
+- **Multiplayer Display Name & Profile Icon** (10 selectable icons shown in Multiplayer Waiting Rooms and the live Race bar)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
 - **6 Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost`)
 

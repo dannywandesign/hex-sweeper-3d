@@ -20,8 +20,6 @@ const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
 const btnProfile = document.getElementById('btn-profile');
-const profileBtnIcon = document.getElementById('profile-btn-icon');
-const profileBtnName = document.getElementById('profile-btn-name');
 const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
@@ -109,10 +107,10 @@ const raceLobbyStatus = document.getElementById('race-lobby-status');
 
 // Top-center live race bar & countdown
 const raceBar = document.getElementById('race-bar');
-const raceYouDot = document.getElementById('race-you-dot');
+const raceYouIcon = document.getElementById('race-you-icon');
 const raceYouLabelEl = document.getElementById('race-you-label');
 const raceYouRoomsEl = document.getElementById('race-you-rooms');
-const raceRivalDot = document.getElementById('race-rival-dot');
+const raceRivalIcon = document.getElementById('race-rival-icon');
 const raceRivalLabelEl = document.getElementById('race-rival-label');
 const raceRivalRoomsEl = document.getElementById('race-rival-rooms');
 const btnLeaveRace = document.getElementById('btn-leave-race');
@@ -180,19 +178,15 @@ function applyProfileToUIAndScene() {
   const displayName = playerProfile.name || 'Player';
   const icon = playerProfile.icon || '⬡';
   profileNameInput.value = displayName;
-  profileBtnName.textContent = displayName === 'Player' ? 'Profile' : displayName;
 
-  // Profile icon shown ONLY on the top-right Profile button and in the Waiting Room
-  profileBtnIcon.textContent = icon;
-  profileBtnIcon.style.borderColor = playerProfile.jacketColor;
-  profileBtnIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
-
+  // Profile icon & display name appear only in Multiplayer (Waiting Room & live Race bar)
   rosterYouIcon.textContent = icon;
   rosterYouIcon.style.borderColor = playerProfile.jacketColor;
   rosterYouIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
 
-  raceYouDot.style.background = playerProfile.jacketColor;
-  raceYouDot.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}`;
+  raceYouIcon.textContent = icon;
+  raceYouIcon.style.borderColor = playerProfile.jacketColor;
+  raceYouIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
 
   iconPickBtns.forEach((b) => b.classList.toggle('active', b.dataset.icon === icon));
   jacketSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.jacketColor));
@@ -213,11 +207,14 @@ function applyProfileToUIAndScene() {
 
 function applyRivalAppearance() {
   const col = rivalProfile.jacketColor || '#f43f5e';
+  const icon = rivalProfile.icon || '⬡';
   scene3d.setCharacterAppearance('rival', rivalProfile);
-  raceRivalDot.style.background = col;
-  raceRivalDot.style.boxShadow = `0 0 8px ${col}`;
 
-  rosterOtherIcon.textContent = rivalProfile.icon || '⬡';
+  raceRivalIcon.textContent = icon;
+  raceRivalIcon.style.borderColor = col;
+  raceRivalIcon.style.boxShadow = `0 0 8px ${col}66`;
+
+  rosterOtherIcon.textContent = icon;
   rosterOtherIcon.style.borderColor = col;
   rosterOtherIcon.style.boxShadow = `0 0 8px ${col}66`;
 }
@@ -528,6 +525,7 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
     const aiColor = playerProfile.jacketColor === '#f43f5e' ? '#f59e0b' : '#f43f5e';
     rivalProfile = {
       name: `AI (${AI_LEVELS[selectedAiLevel]?.label || 'Medium'})`,
+      icon: '🤖',
       jacketColor: aiColor,
       skinColor: '#f5cba7',
       hairColor: '#1e293b',

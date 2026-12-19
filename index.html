@@ -92,13 +92,13 @@
     <!-- Top-Center Live Race Bar -->
     <div id="race-bar" class="race-bar hidden">
       <div class="racer-pill racer-you">
-        <i id="race-you-dot" class="racer-dot dot-you"></i>
+        <span id="race-you-icon" class="profile-avatar-badge">⬡</span>
         <span id="race-you-label">Player</span>
         <strong id="race-you-rooms">0</strong>
       </div>
       <span class="race-vs">VS</span>
       <div class="racer-pill racer-rival">
-        <i id="race-rival-dot" class="racer-dot dot-rival"></i>
+        <span id="race-rival-icon" class="profile-avatar-badge">⚡</span>
         <span id="race-rival-label">RIVAL</span>
         <strong id="race-rival-rooms">0</strong>
       </div>
@@ -108,10 +108,7 @@
     <!-- Top-Right HUD: Profile, Race Mode, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
-        <button id="btn-profile" class="btn btn-profile" title="Customize Player Profile &amp; Style">
-          <span id="profile-btn-icon" class="profile-avatar-badge">⬡</span>
-          <span id="profile-btn-name">Profile</span>
-        </button>
+        <button id="btn-profile" class="btn btn-icon" title="Customize Player Profile &amp; Style">Profile</button>
         <button id="btn-race" class="btn btn-race" title="Local / Online Race &amp; VS AI">Race Mode</button>
         <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
@@ -211,7 +208,7 @@
         </div>
 
         <div class="profile-section">
-          <span class="field-label">Profile Icon <span class="label-hint">(shown on Profile button &amp; Waiting Room)</span></span>
+          <span class="field-label">Profile Icon <span class="label-hint">(shown in Multiplayer)</span></span>
           <div id="swatch-icon" class="icon-row">
             <button type="button" class="icon-pick-btn" data-icon="⬡" title="Hexagon"><span class="icon-glyph icon-glyph-hex">⬡</span></button>
             <button type="button" class="icon-pick-btn" data-icon="⚡" title="Lightning"><span class="icon-glyph">⚡</span></button>
