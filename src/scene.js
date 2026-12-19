@@ -347,6 +347,7 @@ export class HoneycombScene {
     this.cornerPosts = new Map();
     this.pickMeshes = [];
     this.explosionParticles = [];
+    this.teleportRings = [];
     this.shakeTime = 0;
     this.shakeIntensity = 0;
 
@@ -610,6 +611,7 @@ export class HoneycombScene {
     this.cornerPosts.clear();
     this.pickMeshes = [];
     this.explosionParticles = [];
+    this.teleportRings = [];
     this.hoveredKey = null;
     this.hoverRing = null;
     this.fxLight.intensity = 0;
@@ -852,6 +854,43 @@ export class HoneycombScene {
     this.rivalYaw = yaw;
     this.rivalCharacter.position.set(x, 0, z);
     this.rivalCharacter.rotation.y = yaw;
+  }
+
+  /**
+   * Teleports the rival/AI directly to `cellKey` with a crisp coral ring pulse VFX.
+   */
+  teleportRivalToCell(cellKey, offsetZ = 0) {
+    const cell = this.board?.cells.get(cellKey);
+    if (!cell) return null;
+    const { x, z } = hexToWorld(cell.q, cell.r);
+    const prevX = this.rivalPos.x;
+    const prevZ = this.rivalPos.z;
+    const targetZ = z + offsetZ;
+
+    // Face direction of teleport travel if moved
+    if (Math.hypot(x - prevX, targetZ - prevZ) > 0.2) {
+      this.rivalYaw = Math.atan2(x - prevX, targetZ - prevZ);
+    }
+
+    this.setRivalTransform(x, targetZ, this.rivalYaw, 0);
+    this.setRivalVisible(true);
+
+    // Spawn expanding coral teleport ring on arrival
+    const ringGeo = new THREE.RingGeometry(0.55, 0.92, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#fb7185',
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.set(x, 0.22, targetZ);
+    this.boardGroup.add(ringMesh);
+    this.teleportRings.push({ mesh: ringMesh, life: 1.0 });
+
+    return { x, z: targetZ };
   }
 
   triggerRivalExplosion(cellKey) {
@@ -1317,6 +1356,17 @@ export class HoneycombScene {
       if (this.shockwaveRing.life <= 0) {
         this.boardGroup.remove(this.shockwaveRing.mesh);
         this.shockwaveRing = null;
+      }
+    }
+    for (let i = this.teleportRings.length - 1; i >= 0; i--) {
+      const tr = this.teleportRings[i];
+      tr.life -= dt * 1.85;
+      const s = 1 + (1 - Math.max(0, tr.life)) * 3.8;
+      tr.mesh.scale.set(s, s, 1);
+      tr.mesh.material.opacity = Math.max(0, tr.life * 0.9);
+      if (tr.life <= 0) {
+        this.boardGroup.remove(tr.mesh);
+        this.teleportRings.splice(i, 1);
       }
     }
     for (let i = this.explosionParticles.length - 1; i >= 0; i--) {

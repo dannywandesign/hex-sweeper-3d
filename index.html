@@ -6,7 +6,7 @@
     <title>Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper</title>
     <meta
       name="description"
-      content="Play Hex Sweeper 3D free in your browser — a third-person 3D hexagonal Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths, 2-player online race, and AI opponents."
+      content="Play Hex Sweeper 3D free in your browser — a third-person 3D hexagonal Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths, 2-player Wi-Fi/online race, and AI opponents."
     />
     <meta
       name="keywords"
@@ -25,7 +25,7 @@
     <meta name="twitter:title" content="Hex Sweeper 3D — 3D Honeycomb Minesweeper" />
     <meta
       name="twitter:description"
-      content="Point-and-click 3D hexagonal Minesweeper with guaranteed no-guess paths, 2-player live race, and AI rivals."
+      content="Point-and-click 3D hexagonal Minesweeper with guaranteed no-guess paths, local Wi-Fi / online race waiting room, and AI rivals."
     />
     <link
       rel="icon"
@@ -85,7 +85,7 @@
       </div>
     </aside>
 
-    <!-- Top-Center Live Race Bar (2P Online or VS AI) -->
+    <!-- Top-Center Live Race Bar (2P Online/Wi-Fi or VS AI) -->
     <div id="race-bar" class="race-bar hidden">
       <div class="racer-pill racer-you">
         <i class="racer-dot dot-you"></i>
@@ -101,7 +101,7 @@
       <button id="btn-leave-race" class="btn btn-ghost btn-xs">Leave</button>
     </div>
 
-    <!-- Top-Right HUD: 2P / AI Race, Reset View & Sound -->
+    <!-- Top-Right HUD: Race Mode, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
         <button id="btn-race" class="btn btn-race" title="Multiplayer Race / VS AI">Race Mode</button>
@@ -136,7 +136,7 @@
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
             <div class="kb-row"><kbd>A</kbd><span>Flag / unflag the hovered sealed <strong class="c-cyan">?</strong> room</span></div>
-            <div class="kb-row"><kbd>T</kbd><span>Toggle player transparency (see numbers underneath)</span></div>
+            <div class="kb-row"><kbd>T</kbd><span>Toggle character transparency (see numbers underneath)</span></div>
             <div class="kb-row"><kbd>C</kbd><span>Reset to bird's-eye overhead view</span></div>
             <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate view left / right</span></div>
             <div class="kb-row"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom camera in / out</span></div>
@@ -187,11 +187,11 @@
         <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close race menu">Close ✕</button>
         <h2>Multiplayer &amp; AI Race</h2>
         <p class="modal-desc">
-          Both racers play the <strong>exact same maze</strong> with their own fog of war. You’ll see your opponent
-          (<span class="c-coral">coral jacket</span>) on a short delay so nobody can copy routes. First to reach <strong>EXIT</strong> wins!
+          Both racers play the <strong>exact same maze</strong> with their own fog of war. Every 5–10 seconds your opponent
+          (<span class="c-coral">coral jacket</span>) teleports to their current location so nobody can copy routes. First to <strong>EXIT</strong> wins!
         </p>
 
-        <!-- Mode Tabs (hidden while actively hosting so you cannot accidentally join a race) -->
+        <!-- Mode Tabs (hidden while inside a Host or Guest Waiting Room) -->
         <div id="race-tabs" class="race-tabs" role="tablist">
           <button id="tab-host" class="race-tab active" role="tab" aria-selected="true">Host Race</button>
           <button id="tab-join" class="race-tab" role="tab" aria-selected="false">Join Race</button>
@@ -200,7 +200,7 @@
 
         <!-- TAB 1: HOST A RACE -->
         <div id="panel-host" class="race-panel">
-          <!-- Before creating room -->
+          <!-- Setup before creating waiting room -->
           <div id="host-setup-view" class="race-panel-inner">
             <label class="field-label" for="race-host-diff-select">Maze Difficulty</label>
             <select id="race-host-diff-select" aria-label="Host race maze difficulty">
@@ -210,41 +210,115 @@
               <option value="honeycomb">Extra Large (127 Rooms)</option>
               <option value="extreme">Extreme (169 Rooms)</option>
             </select>
-            <p class="race-box-sub">Create a live race room and share the code or invite link with Player 2.</p>
-            <button id="btn-host-race" class="btn btn-primary btn-lg">Create Race Room</button>
+
+            <span class="field-label">Same Wi-Fi / Local Quick Rooms</span>
+            <div class="wifi-quick-row">
+              <button type="button" class="btn btn-secondary btn-wifi-host" data-wifi-code="WIFI-1">Wi-Fi Room 1</button>
+              <button type="button" class="btn btn-secondary btn-wifi-host" data-wifi-code="WIFI-2">Wi-Fi Room 2</button>
+              <button type="button" class="btn btn-secondary btn-wifi-host" data-wifi-code="WIFI-3">Wi-Fi Room 3</button>
+            </div>
+            <p class="race-box-sub">Pick a shared Wi-Fi Room for 1-click local play, or create a private code below.</p>
+            <button id="btn-host-race" class="btn btn-primary btn-lg">Create Private Room Code</button>
           </div>
 
-          <!-- Active hosting view (tabs hidden, Back button shown) -->
+          <!-- Host Waiting Room (tabs hidden; Host decides when to Start Race!) -->
           <div id="host-active-view" class="race-panel-inner hidden">
             <div class="host-active-top">
               <button id="btn-host-back" class="btn btn-secondary btn-xs">← Back</button>
-              <span id="host-active-diff-badge" class="diff-pill">Medium (61 Rooms)</span>
+              <span class="diff-pill">WAITING ROOM</span>
             </div>
+
             <div class="room-code-display" id="host-room-code">HEX-0000</div>
+
             <div class="host-copy-row">
-              <button id="btn-copy-room-code" class="btn btn-secondary">Copy Code</button>
-              <button id="btn-copy-invite-link" class="btn btn-primary">Copy Invite Link</button>
+              <button id="btn-copy-room-code" class="btn btn-secondary btn-xs">Copy Code</button>
+              <button id="btn-copy-invite-link" class="btn btn-secondary btn-xs">Copy Invite Link</button>
             </div>
+
+            <div class="roster-card">
+              <div class="roster-row">
+                <span><i class="racer-dot dot-you"></i> Player 1 (You — Host)</span>
+                <span class="roster-badge ready">Ready</span>
+              </div>
+              <div class="roster-row">
+                <span><i class="racer-dot dot-rival"></i> Player 2</span>
+                <span id="host-p2-status" class="roster-badge waiting">Waiting...</span>
+              </div>
+            </div>
+
+            <label class="field-label" for="host-waiting-diff-select">Maze Difficulty (Editable before Start)</label>
+            <select id="host-waiting-diff-select" aria-label="Waiting room maze difficulty">
+              <option value="small">Small (37 Rooms)</option>
+              <option value="medium" selected>Medium (61 Rooms)</option>
+              <option value="large">Large (91 Rooms)</option>
+              <option value="honeycomb">Extra Large (127 Rooms)</option>
+              <option value="extreme">Extreme (169 Rooms)</option>
+            </select>
+
+            <button id="btn-host-start-race" class="btn btn-race btn-lg" disabled>
+              Waiting for Player 2...
+            </button>
           </div>
         </div>
 
         <!-- TAB 2: JOIN A RACE -->
         <div id="panel-join" class="race-panel hidden">
-          <div class="race-panel-inner">
-            <label class="field-label" for="join-room-input">Room Code</label>
+          <!-- Join Setup View -->
+          <div id="join-setup-view" class="race-panel-inner">
+            <span class="field-label">Same Wi-Fi / Local Quick Join</span>
+            <div class="wifi-quick-row">
+              <button type="button" class="btn btn-secondary btn-wifi-join" data-wifi-code="WIFI-1">Wi-Fi Room 1</button>
+              <button type="button" class="btn btn-secondary btn-wifi-join" data-wifi-code="WIFI-2">Wi-Fi Room 2</button>
+              <button type="button" class="btn btn-secondary btn-wifi-join" data-wifi-code="WIFI-3">Wi-Fi Room 3</button>
+            </div>
+
+            <div id="local-rooms-section" class="local-rooms-section hidden">
+              <span class="field-label">Open Local Rooms Detected</span>
+              <div id="local-rooms-list" class="local-rooms-list"></div>
+            </div>
+
+            <label class="field-label" for="join-room-input">Or Enter Room Code</label>
             <div class="maze-id-row">
               <input
                 id="join-room-input"
                 type="text"
                 class="maze-id-input"
-                placeholder="HEX-7K4M"
+                placeholder="HEX-7K4M or WIFI-1"
                 aria-label="Enter Race Room Code"
                 spellcheck="false"
                 autocomplete="off"
               />
-              <button id="btn-join-race" class="btn btn-race">Join Race</button>
+              <button id="btn-join-race" class="btn btn-race">Join</button>
             </div>
-            <p class="race-box-sub">Enter the 4-character Room Code from your friend (or open their Invite Link directly).</p>
+            <p class="race-box-sub">Devices on the same Wi-Fi connect directly peer-to-peer into the Waiting Room.</p>
+          </div>
+
+          <!-- Guest Waiting Room View (waits for Host to click Start Race!) -->
+          <div id="guest-waiting-view" class="race-panel-inner hidden">
+            <div class="host-active-top">
+              <button id="btn-guest-back" class="btn btn-secondary btn-xs">← Leave Room</button>
+              <span id="guest-room-badge" class="diff-pill">ROOM: HEX-0000</span>
+            </div>
+
+            <div class="roster-card">
+              <div class="roster-row">
+                <span><i class="racer-dot dot-rival"></i> Host</span>
+                <span class="roster-badge ready">Connected</span>
+              </div>
+              <div class="roster-row">
+                <span><i class="racer-dot dot-you"></i> Player 2 (You)</span>
+                <span class="roster-badge ready">Ready ✓</span>
+              </div>
+            </div>
+
+            <div class="guest-diff-box">
+              <span class="stat-label">MAZE DIFFICULTY</span>
+              <strong id="guest-diff-label">Medium (61 Rooms)</strong>
+            </div>
+
+            <div class="guest-waiting-banner">
+              Waiting for Host to start the race...
+            </div>
           </div>
         </div>
 
@@ -286,6 +360,7 @@
         <div id="end-stats" class="end-stats"></div>
         <div class="modal-actions">
           <button id="btn-rematch" class="btn btn-race btn-lg hidden">Rematch (New Maze)</button>
+          <button id="btn-back-waiting" class="btn btn-secondary hidden">Back to Waiting Room</button>
           <button id="btn-end-copy-id" class="btn btn-secondary">Copy Maze ID</button>
           <button id="btn-retry-same" class="btn btn-secondary">Retry Same</button>
           <button id="btn-play-again" class="btn btn-primary btn-lg">New Maze</button>

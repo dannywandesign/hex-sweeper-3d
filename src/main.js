@@ -2,7 +2,7 @@ import { hexToWorld, shortestExploredPath } from './hex.js';
 import { generateSolvableBoard, decodeMazeId, randomMazeSeed, DIFFICULTIES } from './solver.js';
 import { HoneycombScene } from './scene.js';
 import { SoundFX } from './audio.js';
-import { RaceSession } from './multiplayer.js';
+import { RaceSession, createLocalRoomWatcher } from './multiplayer.js';
 import { AiRival, AI_LEVELS } from './aiRival.js';
 
 const AI_DESC = {
@@ -10,6 +10,12 @@ const AI_DESC = {
   medium: '<strong>Medium AI:</strong> Smart deduction at a steady pace with rare missteps.',
   hard: '<strong>Hard AI:</strong> Fast, relentless logical solver that never hits a bomb.',
 };
+
+// Every 5-10 seconds, the rival/AI teleports directly to their real current location (no live route copying!)
+const RIVAL_TELEPORT_MIN_MS = 5000;
+const RIVAL_TELEPORT_MAX_MS = 10000;
+// Penalty freeze (ms) before restarting back at START after hitting a bomb in Race / VS AI
+const RACE_BOMB_PENALTY_MS = 5000;
 
 // DOM references
 const viewport = document.getElementById('viewport');
@@ -24,6 +30,7 @@ const btnCloseControls = document.getElementById('btn-close-controls');
 const controlsDrawer = document.getElementById('controls-drawer');
 
 const btnRematch = document.getElementById('btn-rematch');
+const btnBackWaiting = document.getElementById('btn-back-waiting');
 const btnRetrySame = document.getElementById('btn-retry-same');
 const btnEndCopyId = document.getElementById('btn-end-copy-id');
 const btnPlayAgain = document.getElementById('btn-play-again');
@@ -53,15 +60,26 @@ const panelAi = document.getElementById('panel-ai');
 const hostSetupView = document.getElementById('host-setup-view');
 const hostActiveView = document.getElementById('host-active-view');
 const raceHostDiffSelect = document.getElementById('race-host-diff-select');
+const hostWaitingDiffSelect = document.getElementById('host-waiting-diff-select');
 const btnHostRace = document.getElementById('btn-host-race');
 const btnHostBack = document.getElementById('btn-host-back');
-const hostActiveDiffBadge = document.getElementById('host-active-diff-badge');
+const btnHostStartRace = document.getElementById('btn-host-start-race');
+const hostP2StatusEl = document.getElementById('host-p2-status');
 const hostRoomCodeEl = document.getElementById('host-room-code');
 const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
 const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
+const wifiHostBtns = [...document.querySelectorAll('.btn-wifi-host')];
 
+const joinSetupView = document.getElementById('join-setup-view');
+const guestWaitingView = document.getElementById('guest-waiting-view');
+const btnGuestBack = document.getElementById('btn-guest-back');
+const guestRoomBadge = document.getElementById('guest-room-badge');
+const guestDiffLabel = document.getElementById('guest-diff-label');
 const joinRoomInput = document.getElementById('join-room-input');
 const btnJoinRace = document.getElementById('btn-join-race');
+const wifiJoinBtns = [...document.querySelectorAll('.btn-wifi-join')];
+const localRoomsSection = document.getElementById('local-rooms-section');
+const localRoomsList = document.getElementById('local-rooms-list');
 
 const raceAiDiffSelect = document.getElementById('race-ai-diff-select');
 const aiLevelBtns = [...document.querySelectorAll('.ai-level-btn')];
@@ -113,34 +131,26 @@ let respawning = false;
 let respawnTimer = null;
 let respawnTickTimer = null;
 
-// Anti-copy visual delay (ms) before showing rival/AI board positions
-const RIVAL_VISUAL_DELAY_MS = 4500;
-// Penalty freeze (ms) before restarting back at START after hitting a bomb in Race / VS AI
-const RACE_BOMB_PENALTY_MS = 5000;
-
-// Race state (supports both 'online' 2P and 'ai' opponents!)
+// Race & Waiting Room state (supports 'online' 2P Wi-Fi/WebRTC and 'ai' opponents)
 let raceMode = false;
 let raceType = null; // 'online' | 'ai'
 let activeRaceTab = 'host'; // 'host' | 'join' | 'ai'
-let isHostingWaiting = false;
+let inWaitingRoom = false; // true while Host or Guest is inside a Waiting Room
 let selectedAiLevel = 'medium';
 let aiRival = null;
 let aiThinkTimer = null;
 let aiTravelTimer = null;
 let aiRespawnTimer = null;
-let rivalVisualTimers = [];
+let rivalTeleportTimer = null;
 
 let raceLockedCountdown = false;
 let countdownTimer = null;
 let myBombsHit = 0;
-let rivalRoomsCount = 0;
+let rivalLatestRoomKey = null;
+let rivalLatestExploredCount = 0;
+let rivalDisplayedRoomsCount = 0;
+let rivalIsExploded = false;
 let rivalBombsHit = 0;
-const rivalPos = { x: 0, z: 0 };
-let rivalYaw = Math.PI / 2;
-let rivalRoomKey = null;
-let rivalQueue = [];
-let rivalSegment = null;
-let rivalHopParity = 1;
 
 const raceSession = new RaceSession({
   onStatus: (text, state) => {
@@ -149,48 +159,108 @@ const raceSession = new RaceSession({
   },
   onConnected: (role) => {
     if (role === 'host') {
-      const difficultyId = raceHostDiffSelect.value;
-      const seed = randomMazeSeed();
-      raceSession.send({ type: 'start', difficultyId, seed });
-      beginSyncedRace(difficultyId, seed, 'online');
+      // Do NOT auto-start! Keep both players in the Waiting Room until Host clicks "Start Race".
+      hostP2StatusEl.textContent = 'Connected ✓';
+      hostP2StatusEl.className = 'roster-badge ready';
+      btnHostStartRace.disabled = false;
+      btnHostStartRace.textContent = 'Start Race';
+      // Sync current chosen difficulty to Guest in the Waiting Room
+      raceSession.send({ type: 'lobby-config', difficultyId: hostWaitingDiffSelect.value });
+      sfx.playSafeReveal(2);
+    } else if (role === 'guest') {
+      enterGuestWaitingRoom();
+      sfx.playSafeReveal(2);
     }
   },
   onMessage: (msg) => {
     if (!msg || typeof msg !== 'object') return;
-    if (msg.type === 'start') {
-      beginSyncedRace(msg.difficultyId, msg.seed, 'online');
-    } else if (msg.type === 'move' && raceMode && raceType === 'online' && board) {
-      rivalRoomsCount = msg.exploredCount ?? rivalRoomsCount;
-      updateRaceHUD();
-      // Delay showing rival's actual hex position so players can't copy their route
-      if (msg.fromKey !== msg.toKey) {
-        scheduleDelayedRivalVisual(() => {
-          enqueueRivalJump(msg.fromKey, msg.toKey);
-        }, RIVAL_VISUAL_DELAY_MS);
+
+    if (msg.type === 'lobby-config') {
+      const diff = DIFFICULTIES[msg.difficultyId] || DIFFICULTIES.medium;
+      guestDiffLabel.textContent = diff.label;
+    } else if (msg.type === 'back-to-waiting') {
+      if (raceSession.connected) {
+        clearTimers();
+        raceMode = false;
+        raceBar.classList.add('hidden');
+        overlayEnd.classList.add('hidden');
+        scene3d.setRivalVisible(false);
+        overlayRace.classList.remove('hidden');
+        if (raceSession.role === 'guest') {
+          enterGuestWaitingRoom();
+          if (msg.difficultyId && DIFFICULTIES[msg.difficultyId]) {
+            guestDiffLabel.textContent = DIFFICULTIES[msg.difficultyId].label;
+          }
+        }
       }
+    } else if (msg.type === 'start') {
+      beginSyncedRace(msg.difficultyId, msg.seed, 'online');
+    } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board) {
+      // Silently track rival's real current room — visual teleport happens on 5-10s ping timer!
+      rivalLatestRoomKey = msg.cellKey;
+      rivalLatestExploredCount = msg.exploredCount ?? rivalLatestExploredCount;
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board) {
       rivalBombsHit++;
-      scheduleDelayedRivalVisual(() => {
-        rivalQueue = [];
-        rivalSegment = null;
-        scene3d.triggerRivalExplosion(msg.cellKey);
-        showToast('Rival hit a bomb! 5s penalty before restarting at START.', 'safe', 2800);
-      }, RIVAL_VISUAL_DELAY_MS);
+      rivalIsExploded = true;
+      rivalLatestRoomKey = board.startKey;
+      scene3d.setRivalVisible(false);
+      showToast('Rival hit a bomb! 5s penalty before restarting at START.', 'safe', 2800);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
-      scheduleDelayedRivalVisual(() => {
-        resetRivalToStart();
-      }, RIVAL_VISUAL_DELAY_MS);
+      rivalIsExploded = false;
+      rivalLatestRoomKey = board.startKey;
+      scene3d.teleportRivalToCell(board.startKey, 0.72);
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
-      snapRivalToCell(board.goalKey);
-      finishRace(false, msg.elapsedSec, msg.roomsCleared, msg.bombsHit);
+      rivalLatestRoomKey = board.goalKey;
+      rivalDisplayedRoomsCount = msg.roomsCleared ?? rivalLatestExploredCount;
+      updateRaceHUD();
+      scene3d.teleportRivalToCell(board.goalKey, 0);
+      finishRace(false, msg.elapsedSec);
     }
   },
   onDisconnected: () => {
     if (raceMode && raceType === 'online') {
-      showToast('Rival disconnected from the race.', 'warn', 3500);
+      showToast('Other player disconnected from the race.', 'warn', 3500);
       leaveRaceMode(false);
+    } else if (inWaitingRoom) {
+      if (raceSession.role === 'host') {
+        hostP2StatusEl.textContent = 'Waiting...';
+        hostP2StatusEl.className = 'roster-badge waiting';
+        btnHostStartRace.disabled = true;
+        btnHostStartRace.textContent = 'Waiting for Player 2...';
+        showToast('Player 2 left the waiting room.', 'warn', 2600);
+      } else {
+        resetLobbyViews();
+        switchRaceTab('join');
+        showToast('Host closed the waiting room.', 'warn', 2800);
+      }
     }
   },
+});
+
+// Watch local open rooms (for 1-click joining across local tabs)
+const localRoomWatcher = createLocalRoomWatcher((rooms) => {
+  const filtered = rooms.filter((r) => r.code !== raceSession.roomCode);
+  if (filtered.length === 0) {
+    localRoomsSection.classList.add('hidden');
+    localRoomsList.innerHTML = '';
+    return;
+  }
+  localRoomsSection.classList.remove('hidden');
+  localRoomsList.innerHTML = '';
+  for (const room of filtered) {
+    const item = document.createElement('div');
+    item.className = 'local-room-item';
+    item.innerHTML = `<span><strong>${room.code}</strong> &nbsp;•&nbsp; ${room.difficultyLabel}</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-race btn-xs';
+    btn.textContent = 'Join';
+    btn.addEventListener('click', () => {
+      joinRoomInput.value = room.code;
+      raceSession.join(room.code);
+    });
+    item.appendChild(btn);
+    localRoomsList.appendChild(item);
+  }
 });
 
 // Mouse / camera state
@@ -240,30 +310,7 @@ function updateRaceHUD() {
   if (!raceMode) return;
   raceYouRoomsEl.textContent = `${visited.size}`;
   raceRivalLabelEl.textContent = rivalDisplayName();
-  raceRivalRoomsEl.textContent = `${rivalRoomsCount}`;
-}
-
-function scheduleDelayedRivalVisual(fn, delayMs = RIVAL_VISUAL_DELAY_MS) {
-  const id = setTimeout(() => {
-    rivalVisualTimers = rivalVisualTimers.filter((t) => t !== id);
-    if (!raceMode || won || gameOver || !board) return;
-    fn();
-  }, delayMs);
-  rivalVisualTimers.push(id);
-  return id;
-}
-
-function snapRivalToCell(cellKey) {
-  if (!board || !board.cells.has(cellKey)) return;
-  const cell = board.cells.get(cellKey);
-  const w = hexToWorld(cell.q, cell.r);
-  rivalRoomKey = cellKey;
-  rivalPos.x = w.x;
-  rivalPos.z = w.z;
-  rivalQueue = [];
-  rivalSegment = null;
-  scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
-  scene3d.setRivalVisible(true);
+  raceRivalRoomsEl.textContent = `${rivalDisplayedRoomsCount}`;
 }
 
 function clearTimers() {
@@ -291,27 +338,39 @@ function clearTimers() {
     clearTimeout(aiRespawnTimer);
     aiRespawnTimer = null;
   }
-  for (const t of rivalVisualTimers) {
-    clearTimeout(t);
+  if (rivalTeleportTimer) {
+    clearTimeout(rivalTeleportTimer);
+    rivalTeleportTimer = null;
   }
-  rivalVisualTimers = [];
   respawning = false;
   raceLockedCountdown = false;
   raceCountdownEl.classList.add('hidden');
 }
 
-function resetRivalToStart() {
-  if (!board) return;
-  const startCell = board.cells.get(board.startKey);
-  const ws = hexToWorld(startCell.q, startCell.r);
-  rivalRoomKey = board.startKey;
-  rivalPos.x = ws.x;
-  rivalPos.z = ws.z + 0.72;
-  rivalYaw = Math.PI / 2;
-  rivalQueue = [];
-  rivalSegment = null;
-  scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
-  scene3d.setRivalVisible(true);
+/**
+ * Every 5–10 seconds, teleports the Rival / AI directly to wherever they are right now
+ * (with a coral pulse ring) so players get periodic updates without being able to copy routes.
+ */
+function scheduleNextRivalTeleport() {
+  if (rivalTeleportTimer) clearTimeout(rivalTeleportTimer);
+  if (!raceMode || won || gameOver || !board) return;
+
+  const waitMs =
+    RIVAL_TELEPORT_MIN_MS + Math.random() * (RIVAL_TELEPORT_MAX_MS - RIVAL_TELEPORT_MIN_MS);
+
+  rivalTeleportTimer = setTimeout(() => {
+    rivalTeleportTimer = null;
+    if (!raceMode || won || gameOver || !board) return;
+
+    if (!rivalIsExploded && rivalLatestRoomKey) {
+      const offsetZ = rivalLatestRoomKey === board.startKey ? 0.72 : 0;
+      scene3d.teleportRivalToCell(rivalLatestRoomKey, offsetZ);
+      rivalDisplayedRoomsCount = rivalLatestExploredCount;
+      updateRaceHUD();
+    }
+
+    scheduleNextRivalTeleport();
+  }, waitMs);
 }
 
 function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRace = false } = {}) {
@@ -341,12 +400,11 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   detonatedKey = null;
   myBombsHit = 0;
   rivalBombsHit = 0;
+  rivalIsExploded = false;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
-  rivalQueue = [];
-  rivalSegment = null;
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
@@ -355,19 +413,17 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   pieceYaw = Math.PI / 2;
   currentRoomKey = board.startKey;
 
-  rivalPos.x = worldStart.x;
-  rivalPos.z = worldStart.z + 0.72;
-  rivalYaw = Math.PI / 2;
-  rivalRoomKey = board.startKey;
+  rivalLatestRoomKey = board.startKey;
 
   scene3d.buildBoard(board);
   scene3d.setPlayerTransparency(playerTransparent);
   scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
-  scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
+  scene3d.setRivalTransform(worldStart.x, worldStart.z + 0.72, Math.PI / 2, 0);
   scene3d.setRivalVisible(isRace);
 
   revealSafeRoom(board.startKey, { silent: true });
-  rivalRoomsCount = visited.size;
+  rivalLatestExploredCount = visited.size;
+  rivalDisplayedRoomsCount = visited.size;
 
   overlayEnd.classList.add('hidden');
   inspectBar.classList.add('hidden');
@@ -377,13 +433,12 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
 }
 
 function beginSyncedRace(difficultyId, seed, type = 'online') {
-  isHostingWaiting = false;
+  inWaitingRoom = false;
   raceMode = true;
   raceType = type;
   startedModalOpen = false;
   overlayStart.classList.add('hidden');
   overlayRace.classList.add('hidden');
-  resetHostLobbyView();
   raceBar.classList.remove('hidden');
   diffSelect.disabled = true;
   btnNew.disabled = true;
@@ -394,7 +449,8 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
 
   if (type === 'ai') {
     aiRival = new AiRival(board, selectedAiLevel);
-    rivalRoomsCount = aiRival.visited.size;
+    rivalLatestExploredCount = aiRival.visited.size;
+    rivalDisplayedRoomsCount = aiRival.visited.size;
   } else {
     aiRival = null;
   }
@@ -417,6 +473,7 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
       sfx.playVictory();
       raceLockedCountdown = false;
       startedAt = performance.now();
+      scheduleNextRivalTeleport();
       if (raceType === 'ai' && aiRival) {
         scheduleNextAiMove();
       }
@@ -443,53 +500,42 @@ function scheduleNextAiMove() {
     const hopMs = 1000 / (aiRival.level.jumpSpeed || 3.5);
     const totalTravelMs = Math.max(220, steps * hopMs);
 
-    // Queue the AI's visual jumps on a 4.5s anti-copy delay so players cannot copy its route!
-    for (let i = 0; i < steps; i++) {
-      const fromKey = move.path[i];
-      const toKey = move.path[i + 1];
-      scheduleDelayedRivalVisual(() => {
-        enqueueRivalJump(fromKey, toKey);
-      }, RIVAL_VISUAL_DELAY_MS + Math.round(i * hopMs));
-    }
-
-    // Real-time AI arrival simulation (runs independently of the delayed visual ghost)
+    // Real-time AI simulation; visual appearance teleports to latest cell every 5-10 seconds!
     aiTravelTimer = setTimeout(() => {
       aiTravelTimer = null;
       if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
 
       const outcome = aiRival.applyArrival(move.targetKey);
-      rivalRoomsCount = aiRival.visited.size;
+      rivalLatestRoomKey = aiRival.currentKey;
+      rivalLatestExploredCount = aiRival.visited.size;
       rivalBombsHit = aiRival.bombsHit;
-      updateRaceHUD();
 
       if (outcome === 'win') {
         const elapsed = (performance.now() - startedAt) / 1000;
-        snapRivalToCell(board.goalKey);
-        finishRace(false, elapsed, aiRival.visited.size, aiRival.bombsHit);
+        rivalDisplayedRoomsCount = aiRival.visited.size;
+        updateRaceHUD();
+        scene3d.teleportRivalToCell(board.goalKey, 0);
+        finishRace(false, elapsed);
         return;
       }
 
       if (outcome === 'bomb') {
-        const bombedKey = move.targetKey;
-        scheduleDelayedRivalVisual(() => {
-          rivalQueue = [];
-          rivalSegment = null;
-          scene3d.triggerRivalExplosion(bombedKey);
-          showToast(
-            `${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`,
-            'safe',
-            2800
-          );
-        }, RIVAL_VISUAL_DELAY_MS);
-
-        scheduleDelayedRivalVisual(() => {
-          resetRivalToStart();
-        }, RIVAL_VISUAL_DELAY_MS + RACE_BOMB_PENALTY_MS);
+        rivalIsExploded = true;
+        rivalLatestRoomKey = board.startKey;
+        scene3d.setRivalVisible(false);
+        showToast(
+          `${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`,
+          'safe',
+          2800
+        );
 
         aiRespawnTimer = setTimeout(() => {
           aiRespawnTimer = null;
           if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
           aiRival.respawnAtStart();
+          rivalIsExploded = false;
+          rivalLatestRoomKey = board.startKey;
+          scene3d.teleportRivalToCell(board.startKey, 0.72);
           scheduleNextAiMove();
         }, RACE_BOMB_PENALTY_MS);
         return;
@@ -508,41 +554,14 @@ function leaveRaceMode(sendDisconnect = true) {
   raceMode = false;
   raceType = null;
   aiRival = null;
-  isHostingWaiting = false;
+  inWaitingRoom = false;
   raceBar.classList.add('hidden');
   scene3d.setRivalVisible(false);
   diffSelect.disabled = false;
   btnNew.disabled = false;
   mazeIdInput.disabled = false;
   btnLoadId.disabled = false;
-  resetHostLobbyView();
-}
-
-function enqueueRivalJump(fromKey, toKey) {
-  if (!board || !board.cells.has(toKey)) return;
-  const fromCell = board.cells.get(fromKey) || board.cells.get(rivalRoomKey || board.startKey);
-  const toCell = board.cells.get(toKey);
-  if (!fromCell || !toCell) return;
-  rivalQueue.push({
-    fromKey: fromCell.key,
-    toKey: toCell.key,
-    fromPos: hexToWorld(fromCell.q, fromCell.r),
-    toPos: hexToWorld(toCell.q, toCell.r),
-  });
-  if (!rivalSegment) {
-    beginNextRivalJump();
-  }
-}
-
-function beginNextRivalJump() {
-  if (rivalQueue.length === 0) {
-    rivalSegment = null;
-    return;
-  }
-  const next = rivalQueue.shift();
-  rivalHopParity *= -1;
-  rivalSegment = { ...next, progress: 0 };
-  scene3d.setRivalVisible(true);
+  resetLobbyViews();
 }
 
 function loadMazeFromInput() {
@@ -652,15 +671,6 @@ function beginNextMoveStep() {
   hopParity *= -1;
   sfx.playJump();
 
-  if (raceMode && raceType === 'online') {
-    raceSession.send({
-      type: 'move',
-      fromKey: currentRoomKey,
-      toKey: nextKey,
-      exploredCount: visited.size,
-    });
-  }
-
   moveSegment = {
     fromKey: currentRoomKey,
     toKey: nextKey,
@@ -752,15 +762,6 @@ function completeMoveStep(seg) {
     revealSafeRoom(currentRoomKey);
     syncAllVisuals();
 
-    if (raceMode && raceType === 'online') {
-      raceSession.send({
-        type: 'move',
-        fromKey: currentRoomKey,
-        toKey: currentRoomKey,
-        exploredCount: visited.size,
-      });
-    }
-
     if (currentRoomKey === board.goalKey) {
       moveQueue = [];
       if (raceMode) {
@@ -773,12 +774,21 @@ function completeMoveStep(seg) {
             bombsHit: myBombsHit,
           });
         }
-        finishRace(true, elapsed, visited.size, myBombsHit);
+        finishRace(true, elapsed);
       } else {
         triggerVictory();
       }
       return;
     }
+  }
+
+  // Send latest position silently so rival's 5-10s teleport ping always knows where we are
+  if (raceMode && raceType === 'online') {
+    raceSession.send({
+      type: 'pos',
+      cellKey: currentRoomKey,
+      exploredCount: visited.size,
+    });
   }
 
   if (moveQueue.length > 0) {
@@ -841,7 +851,11 @@ function finishRace(youWon, winnerElapsedSec) {
   else sfx.playBlocked();
   syncAllVisuals();
 
-  btnRematch.classList.remove('hidden');
+  const isHostOnline = raceType === 'online' && raceSession.role === 'host';
+  const isAi = raceType === 'ai';
+
+  btnRematch.classList.toggle('hidden', !(isAi || isHostOnline));
+  btnBackWaiting.classList.toggle('hidden', !isHostOnline);
   btnRetrySame.classList.add('hidden');
   btnPlayAgain.textContent = 'Exit to Solo';
 
@@ -855,7 +869,10 @@ function finishRace(youWon, winnerElapsedSec) {
     endBadge.textContent = '⚔ RACE FINISHED';
     endBadge.className = 'modal-badge danger';
     endTitle.textContent = `${oppName} Reached EXIT First!`;
-    endDesc.textContent = `${oppName} finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
+    endDesc.textContent =
+      raceType === 'online' && raceSession.role === 'guest'
+        ? `${oppName} finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Waiting for Host to start a rematch or return to Waiting Room.`
+        : `${oppName} finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
   }
 
   endStats.innerHTML = `
@@ -877,6 +894,7 @@ function finishRace(youWon, winnerElapsedSec) {
 
 function showEndModal(isVictory) {
   btnRematch.classList.add('hidden');
+  btnBackWaiting.classList.add('hidden');
   btnRetrySame.classList.remove('hidden');
   btnPlayAgain.textContent = 'New Maze';
 
@@ -990,10 +1008,10 @@ function refreshHover() {
   scene3d.setHoverHex(picked, status);
 }
 
-// --- Race Lobby Tab Management ---
+// --- Race Lobby & Waiting Room Management ---
 
 function switchRaceTab(tabId) {
-  if (isHostingWaiting) return; // Locked while actively hosting!
+  if (inWaitingRoom) return; // Locked while inside a Waiting Room!
   activeRaceTab = tabId;
 
   tabHost.classList.toggle('active', tabId === 'host');
@@ -1007,14 +1025,57 @@ function switchRaceTab(tabId) {
   panelJoin.classList.toggle('hidden', tabId !== 'join');
   panelAi.classList.toggle('hidden', tabId !== 'ai');
   raceLobbyStatus.classList.add('hidden');
+
+  if (tabId === 'join') {
+    localRoomWatcher.refresh();
+  }
 }
 
-function resetHostLobbyView() {
-  isHostingWaiting = false;
+function resetLobbyViews() {
+  inWaitingRoom = false;
   raceTabsEl.classList.remove('hidden');
   hostSetupView.classList.remove('hidden');
   hostActiveView.classList.add('hidden');
+  joinSetupView.classList.remove('hidden');
+  guestWaitingView.classList.add('hidden');
+  hostP2StatusEl.textContent = 'Waiting...';
+  hostP2StatusEl.className = 'roster-badge waiting';
+  btnHostStartRace.disabled = true;
+  btnHostStartRace.textContent = 'Waiting for Player 2...';
   raceLobbyStatus.classList.add('hidden');
+}
+
+function enterHostWaitingRoom(customRoomCode = undefined) {
+  const chosenDiffId = raceHostDiffSelect.value;
+  const chosenDiff = DIFFICULTIES[chosenDiffId] || DIFFICULTIES.medium;
+  const code = raceSession.host(customRoomCode, chosenDiff.label);
+
+  inWaitingRoom = true;
+  hostRoomCodeEl.textContent = code;
+  hostWaitingDiffSelect.value = chosenDiffId;
+  hostP2StatusEl.textContent = 'Waiting...';
+  hostP2StatusEl.className = 'roster-badge waiting';
+  btnHostStartRace.disabled = true;
+  btnHostStartRace.textContent = 'Waiting for Player 2...';
+
+  // Hide tabs so Host cannot accidentally switch to Join Race while hosting!
+  raceTabsEl.classList.add('hidden');
+  panelHost.classList.remove('hidden');
+  panelJoin.classList.add('hidden');
+  panelAi.classList.add('hidden');
+  hostSetupView.classList.add('hidden');
+  hostActiveView.classList.remove('hidden');
+}
+
+function enterGuestWaitingRoom() {
+  inWaitingRoom = true;
+  guestRoomBadge.textContent = `ROOM: ${raceSession.roomCode || 'JOINED'}`;
+  raceTabsEl.classList.add('hidden');
+  panelHost.classList.add('hidden');
+  panelJoin.classList.remove('hidden');
+  panelAi.classList.add('hidden');
+  joinSetupView.classList.add('hidden');
+  guestWaitingView.classList.remove('hidden');
 }
 
 function openRaceLobby(initialTab = 'host') {
@@ -1025,8 +1086,8 @@ function openRaceLobby(initialTab = 'host') {
   raceHostDiffSelect.value = diffSelect.value;
   raceAiDiffSelect.value = diffSelect.value;
 
-  if (!isHostingWaiting) {
-    resetHostLobbyView();
+  if (!inWaitingRoom) {
+    resetLobbyViews();
     switchRaceTab(initialTab);
   }
   overlayRace.classList.remove('hidden');
@@ -1047,28 +1108,48 @@ tabAi.addEventListener('click', () => switchRaceTab('ai'));
 
 btnCloseRace.addEventListener('click', () => {
   overlayRace.classList.add('hidden');
-  if (!raceMode && (isHostingWaiting || raceSession.role)) {
+  if (!raceMode && (inWaitingRoom || raceSession.role)) {
     raceSession.disconnect();
-    resetHostLobbyView();
+    resetLobbyViews();
   }
 });
 
-btnHostRace.addEventListener('click', () => {
-  const chosenDiff = DIFFICULTIES[raceHostDiffSelect.value] || DIFFICULTIES.medium;
-  const code = raceSession.host();
-  isHostingWaiting = true;
-  hostRoomCodeEl.textContent = code;
-  hostActiveDiffBadge.textContent = chosenDiff.label;
-  // Hide tabs while hosting so you cannot accidentally join a race while hosting!
-  raceTabsEl.classList.add('hidden');
-  hostSetupView.classList.add('hidden');
-  hostActiveView.classList.remove('hidden');
+btnHostRace.addEventListener('click', () => enterHostWaitingRoom());
+
+wifiHostBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    enterHostWaitingRoom(btn.dataset.wifiCode);
+  });
+});
+
+hostWaitingDiffSelect.addEventListener('change', () => {
+  const diffId = hostWaitingDiffSelect.value;
+  const diff = DIFFICULTIES[diffId] || DIFFICULTIES.medium;
+  raceHostDiffSelect.value = diffId;
+  raceSession.setDifficultyLabel(diff.label);
+  if (raceSession.connected) {
+    raceSession.send({ type: 'lobby-config', difficultyId: diffId });
+  }
+});
+
+btnHostStartRace.addEventListener('click', () => {
+  if (!raceSession.connected || raceSession.role !== 'host') return;
+  const difficultyId = hostWaitingDiffSelect.value;
+  const seed = randomMazeSeed();
+  raceSession.send({ type: 'start', difficultyId, seed });
+  beginSyncedRace(difficultyId, seed, 'online');
 });
 
 btnHostBack.addEventListener('click', () => {
   raceSession.disconnect();
-  resetHostLobbyView();
+  resetLobbyViews();
   switchRaceTab('host');
+});
+
+btnGuestBack.addEventListener('click', () => {
+  raceSession.disconnect();
+  resetLobbyViews();
+  switchRaceTab('join');
 });
 
 btnCopyRoomCode.addEventListener('click', () => {
@@ -1086,15 +1167,23 @@ btnCopyInviteLink.addEventListener('click', () => {
   }
 });
 
+wifiJoinBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (inWaitingRoom) return;
+    joinRoomInput.value = btn.dataset.wifiCode;
+    raceSession.join(btn.dataset.wifiCode);
+  });
+});
+
 btnJoinRace.addEventListener('click', () => {
-  if (isHostingWaiting) return;
+  if (inWaitingRoom) return;
   raceSession.join(joinRoomInput.value);
 });
 
 joinRoomInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    if (!isHostingWaiting) raceSession.join(joinRoomInput.value);
+    if (!inWaitingRoom) raceSession.join(joinRoomInput.value);
   }
 });
 
@@ -1125,15 +1214,39 @@ btnRematch.addEventListener('click', () => {
     beginSyncedRace(difficultyId, seed, 'ai');
     return;
   }
-  if (!raceMode || !raceSession.connected) {
+  if (!raceMode || !raceSession.connected || raceSession.role !== 'host') {
     leaveRaceMode(true);
     startNewGame(diffSelect.value);
     return;
   }
-  const difficultyId = board.difficulty.id;
+  const difficultyId = hostWaitingDiffSelect.value || board.difficulty.id;
   const seed = randomMazeSeed();
   raceSession.send({ type: 'start', difficultyId, seed });
   beginSyncedRace(difficultyId, seed, 'online');
+});
+
+btnBackWaiting.addEventListener('click', () => {
+  if (!raceSession.connected || raceSession.role !== 'host') return;
+  clearTimers();
+  raceMode = false;
+  raceBar.classList.add('hidden');
+  overlayEnd.classList.add('hidden');
+  scene3d.setRivalVisible(false);
+
+  inWaitingRoom = true;
+  raceTabsEl.classList.add('hidden');
+  panelHost.classList.remove('hidden');
+  panelJoin.classList.add('hidden');
+  panelAi.classList.add('hidden');
+  hostSetupView.classList.add('hidden');
+  hostActiveView.classList.remove('hidden');
+  hostP2StatusEl.textContent = 'Connected ✓';
+  hostP2StatusEl.className = 'roster-badge ready';
+  btnHostStartRace.disabled = false;
+  btnHostStartRace.textContent = 'Start Race';
+  overlayRace.classList.remove('hidden');
+
+  raceSession.send({ type: 'back-to-waiting', difficultyId: hostWaitingDiffSelect.value });
 });
 
 btnNew.addEventListener('click', () => {
@@ -1356,63 +1469,14 @@ function animate(now) {
     }
   }
 
-  // Rival / AI jump arc
-  let rivalJumping = false;
-  let rivalJumpProgress = 0;
-  if (rivalSegment && raceMode && !won && !gameOver) {
-    rivalJumping = true;
-    const rivalSpeed = raceType === 'ai' ? (AI_LEVELS[selectedAiLevel]?.jumpSpeed || 3.5) : 3.5;
-    rivalSegment.progress += dt * rivalSpeed;
-
-    const dx = rivalSegment.toPos.x - rivalSegment.fromPos.x;
-    const dz = rivalSegment.toPos.z - rivalSegment.fromPos.z;
-    if (Math.hypot(dx, dz) > 0.01) {
-      const targetYaw = Math.atan2(dx, dz);
-      let diff = targetYaw - rivalYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      rivalYaw += diff * Math.min(1, dt * 18);
-    }
-
-    if (rivalSegment.progress >= 1) {
-      rivalRoomKey = rivalSegment.toKey;
-      rivalPos.x = rivalSegment.toPos.x;
-      rivalPos.z = rivalSegment.toPos.z;
-      scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
-      rivalSegment = null;
-      rivalJumping = false;
-      rivalJumpProgress = 0;
-      if (rivalQueue.length > 0) {
-        beginNextRivalJump();
-      }
-    } else {
-      const t = rivalSegment.progress;
-      rivalJumpProgress = t;
-      const smooth = t * t * (3 - 2 * t);
-      const jumpY = Math.sin(Math.PI * t) * 4.1;
-      rivalPos.x = rivalSegment.fromPos.x + dx * smooth;
-      rivalPos.z = rivalSegment.fromPos.z + dz * smooth;
-      scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, jumpY);
-    }
-  }
-
   if (board && !startedModalOpen && !gameOver && !won && !raceLockedCountdown) {
     statTime.textContent = formatTime((now - startedAt) / 1000);
   }
 
-  scene3d.update(
-    dt,
-    elapsed,
-    isJumping,
-    jumpProgress,
-    hopParity,
-    rivalJumping,
-    rivalJumpProgress,
-    rivalHopParity
-  );
+  scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity, false, 0, 1);
 }
 
-// Boot initial game (supports ?race=HEX-XXXX invite links AND ?maze=M-XXXXXX competitive links!)
+// Boot initial game (supports ?race=HEX-XXXX / ?race=WIFI-1 invite links AND ?maze=M-XXXXXX links!)
 const urlParams = new URLSearchParams(window.location.search);
 const raceParam = urlParams.get('race');
 const mazeParam = urlParams.get('maze');
