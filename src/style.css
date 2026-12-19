@@ -269,13 +269,14 @@ select:focus {
 }
 
 .profile-avatar-badge {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
   font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
   text-align: center;
@@ -283,6 +284,12 @@ select:focus {
   border: 1.5px solid var(--cyan);
   box-shadow: 0 0 8px rgba(34, 211, 238, 0.35);
   flex-shrink: 0;
+}
+
+.profile-avatar-badge.is-hex {
+  font-size: 16px;
+  font-family: "Segoe UI Symbol", "Segoe UI", sans-serif;
+  padding-bottom: 1px;
 }
 
 .label-hint {
@@ -691,10 +698,10 @@ select:focus {
   color: #e2e8f0;
 }
 
-.roster-row span:first-child {
+.roster-row > span:first-child {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .roster-badge {

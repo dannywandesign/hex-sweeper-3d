@@ -12,7 +12,31 @@ const AI_DESC = {
 };
 
 const PROFILE_STORAGE_KEY = 'hexsweeper3d_profile_v1';
+const DEFAULT_DISPLAY_NAME = 'Player';
+const DEFAULT_PROFILE_ICON = '⬡';
+const VALID_PROFILE_ICONS = new Set(['⬡', '⚡', '🔥', '🦊', '👾', '🚀', '👑', '🐉', '💎', '🎯']);
 const RACE_BOMB_PENALTY_MS = 5000;
+
+function normalizeDisplayName(raw, fallback = DEFAULT_DISPLAY_NAME) {
+  const clean = String(raw ?? '').trim().slice(0, 16);
+  return clean || fallback;
+}
+
+function normalizeProfileIcon(raw, fallback = DEFAULT_PROFILE_ICON) {
+  const clean = String(raw ?? '').trim();
+  if (VALID_PROFILE_ICONS.has(clean)) return clean;
+  return fallback;
+}
+
+function setAvatarBadge(el, icon, borderColor, glow = true) {
+  const glyph = String(icon || DEFAULT_PROFILE_ICON);
+  el.textContent = glyph;
+  el.classList.toggle('is-hex', glyph === '⬡');
+  if (borderColor) {
+    el.style.borderColor = borderColor;
+    el.style.boxShadow = glow ? `0 0 8px ${borderColor}66` : 'none';
+  }
+}
 
 // DOM references
 const viewport = document.getElementById('viewport');
@@ -131,8 +155,8 @@ const sfx = new SoundFX();
 // Player Profile (persisted in localStorage)
 function loadSavedProfile() {
   const defaults = {
-    name: 'Player',
-    icon: '⬡',
+    name: DEFAULT_DISPLAY_NAME,
+    icon: DEFAULT_PROFILE_ICON,
     jacketColor: '#0ea5e9',
     skinColor: '#f5cba7',
     hairColor: '#1e293b',
@@ -143,8 +167,8 @@ function loadSavedProfile() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
-      name: String(parsed.name || 'Player').trim().slice(0, 16) || 'Player',
-      icon: parsed.icon || defaults.icon,
+      name: normalizeDisplayName(parsed.name, defaults.name),
+      icon: normalizeProfileIcon(parsed.icon, defaults.icon),
       jacketColor: parsed.jacketColor || defaults.jacketColor,
       skinColor: parsed.skinColor || defaults.skinColor,
       hairColor: parsed.hairColor || defaults.hairColor,
@@ -158,6 +182,8 @@ function loadSavedProfile() {
 const playerProfile = loadSavedProfile();
 
 function saveProfile() {
+  playerProfile.name = normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
+  playerProfile.icon = normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON);
   try {
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(playerProfile));
   } catch {
@@ -167,26 +193,26 @@ function saveProfile() {
 
 // Rival profile (synced live over multiplayer, or styled cleanly for AI)
 let rivalProfile = {
-  name: 'Rival',
-  icon: '⚡',
+  name: 'Player 2',
+  icon: DEFAULT_PROFILE_ICON,
   jacketColor: '#f43f5e',
   skinColor: '#f5cba7',
   hairColor: '#1e293b',
 };
 
 function applyProfileToUIAndScene() {
-  const displayName = playerProfile.name || 'Player';
-  const icon = playerProfile.icon || '⬡';
-  profileNameInput.value = displayName;
+  playerProfile.name = normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
+  playerProfile.icon = normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON);
+  const displayName = playerProfile.name;
+  const icon = playerProfile.icon;
+
+  if (document.activeElement !== profileNameInput) {
+    profileNameInput.value = displayName;
+  }
 
   // Profile icon & display name appear only in Multiplayer (Waiting Room & live Race bar)
-  rosterYouIcon.textContent = icon;
-  rosterYouIcon.style.borderColor = playerProfile.jacketColor;
-  rosterYouIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
-
-  raceYouIcon.textContent = icon;
-  raceYouIcon.style.borderColor = playerProfile.jacketColor;
-  raceYouIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
+  setAvatarBadge(rosterYouIcon, icon, playerProfile.jacketColor, true);
+  setAvatarBadge(raceYouIcon, icon, playerProfile.jacketColor, true);
 
   iconPickBtns.forEach((b) => b.classList.toggle('active', b.dataset.icon === icon));
   jacketSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.jacketColor));
@@ -207,16 +233,11 @@ function applyProfileToUIAndScene() {
 
 function applyRivalAppearance() {
   const col = rivalProfile.jacketColor || '#f43f5e';
-  const icon = rivalProfile.icon || '⬡';
+  const icon = rivalProfile.icon === '🤖' ? '🤖' : normalizeProfileIcon(rivalProfile.icon, DEFAULT_PROFILE_ICON);
   scene3d.setCharacterAppearance('rival', rivalProfile);
 
-  raceRivalIcon.textContent = icon;
-  raceRivalIcon.style.borderColor = col;
-  raceRivalIcon.style.boxShadow = `0 0 8px ${col}66`;
-
-  rosterOtherIcon.textContent = icon;
-  rosterOtherIcon.style.borderColor = col;
-  rosterOtherIcon.style.boxShadow = `0 0 8px ${col}66`;
+  setAvatarBadge(raceRivalIcon, icon, col, true);
+  setAvatarBadge(rosterOtherIcon, icon, col, true);
 }
 
 // Game state
@@ -287,8 +308,8 @@ const raceSession = new RaceSession({
 
     if (msg.type === 'profile' && msg.profile) {
       rivalProfile = {
-        name: String(msg.profile.name || 'Player 2').trim().slice(0, 16) || 'Player 2',
-        icon: msg.profile.icon || '⬡',
+        name: normalizeDisplayName(msg.profile.name, 'Player 2'),
+        icon: normalizeProfileIcon(msg.profile.icon, DEFAULT_PROFILE_ICON),
         jacketColor: msg.profile.jacketColor || '#f43f5e',
         skinColor: msg.profile.skinColor || '#f5cba7',
         hairColor: msg.profile.hairColor || '#1e293b',
@@ -350,6 +371,7 @@ const raceSession = new RaceSession({
     } else if (inWaitingRoom) {
       if (raceSession.role === 'host') {
         rivalProfile.name = 'Player 2';
+        rivalProfile.icon = DEFAULT_PROFILE_ICON;
         renderWaitingRoomState();
         showToast('Player 2 left the waiting room.', 'warn', 2600);
       } else {
@@ -1128,20 +1150,29 @@ function renderWaitingRoomState() {
     waitingRoomCodeEl.textContent = raceSession.roomCode;
   }
 
-  rosterYouName.textContent = `${playerProfile.name || 'Player'} (You)`;
+  rosterYouName.textContent = `${normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME)} (You)`;
   rosterYouRole.textContent = isHost ? 'Host' : 'Ready ✓';
   rosterYouRole.className = 'roster-badge ready';
+  setAvatarBadge(
+    rosterYouIcon,
+    normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+    playerProfile.jacketColor,
+    true
+  );
 
   if (connected) {
-    rosterOtherName.textContent = rivalProfile.name || 'Player 2';
-    rosterOtherIcon.textContent = rivalProfile.icon || '⬡';
+    rosterOtherName.textContent = normalizeDisplayName(rivalProfile.name, 'Player 2');
+    setAvatarBadge(
+      rosterOtherIcon,
+      normalizeProfileIcon(rivalProfile.icon, DEFAULT_PROFILE_ICON),
+      rivalProfile.jacketColor || '#f43f5e',
+      true
+    );
     rosterOtherStatus.textContent = isHost ? 'Connected ✓' : 'Host';
     rosterOtherStatus.className = 'roster-badge ready';
   } else {
     rosterOtherName.textContent = 'Player 2';
-    rosterOtherIcon.textContent = '?';
-    rosterOtherIcon.style.borderColor = '#475569';
-    rosterOtherIcon.style.boxShadow = 'none';
+    setAvatarBadge(rosterOtherIcon, '?', '#475569', false);
     rosterOtherStatus.textContent = 'Waiting...';
     rosterOtherStatus.className = 'roster-badge waiting';
   }
@@ -1201,18 +1232,27 @@ btnPlay.addEventListener('click', () => {
 btnToggleMazeId.addEventListener('click', () => setMazeIdExpanded(!mazeIdExpanded));
 
 btnProfile.addEventListener('click', () => openProfileModal());
-btnCloseProfile.addEventListener('click', () => overlayProfile.classList.add('hidden'));
+btnCloseProfile.addEventListener('click', () => {
+  profileNameInput.value = normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
+  overlayProfile.classList.add('hidden');
+});
 
 profileNameInput.addEventListener('input', () => {
-  const clean = profileNameInput.value.trim().slice(0, 16);
-  playerProfile.name = clean || 'Player';
+  playerProfile.name = normalizeDisplayName(profileNameInput.value, DEFAULT_DISPLAY_NAME);
+  saveProfile();
+  applyProfileToUIAndScene();
+});
+
+profileNameInput.addEventListener('blur', () => {
+  playerProfile.name = normalizeDisplayName(profileNameInput.value, DEFAULT_DISPLAY_NAME);
+  profileNameInput.value = playerProfile.name;
   saveProfile();
   applyProfileToUIAndScene();
 });
 
 iconPickBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    playerProfile.icon = btn.dataset.icon;
+    playerProfile.icon = normalizeProfileIcon(btn.dataset.icon, DEFAULT_PROFILE_ICON);
     saveProfile();
     applyProfileToUIAndScene();
   });
