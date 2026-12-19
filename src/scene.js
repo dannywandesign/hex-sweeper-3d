@@ -296,15 +296,15 @@ export class HoneycombScene {
       this.floorTextures.set(
         `clue-${n}`,
         makeHexFloorTexture(
-          n === 0 ? '·' : String(n),
-          n === 0 ? 'CLEAR' : '',
+          n === 0 ? '•' : String(n),
+          '',
           CLUE_COLORS[n],
           n === 0 ? '#0b1626' : '#0d182b'
         )
       );
     }
     this.floorTextures.set('goal', makeHexFloorTexture('★', 'EXIT', '#fbbf24', '#261a05'));
-    this.floorTextures.set('bomb', makeHexFloorTexture('✹', 'BOMB', '#ef4444', '#2c090e'));
+    this.floorTextures.set('bomb', makeHexFloorTexture('✹', '', '#ef4444', '#2c090e'));
 
     // Cached vault lid textures
     this.lidTextures = {
