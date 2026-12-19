@@ -942,13 +942,13 @@ export class HoneycombScene {
       wireOverlay.position.y = 0.25;
       group.add(wireOverlay);
 
-      // Jagged angular crystal monolith spires ringing the outer canyon (strictly r >= 102, tall up to y = +75)
+      // Jagged angular crystal monolith spires solidly rooted into the outer canyon (strictly r >= 102)
       const monoMat = new THREE.MeshStandardMaterial({
-        color: '#1e1b4b',
+        color: '#25215c',
         emissive: '#4c1d95',
-        emissiveIntensity: 0.42,
-        roughness: 0.78,
-        metalness: 0.35,
+        emissiveIntensity: 0.38,
+        roughness: 0.82,
+        metalness: 0.3,
         flatShading: true,
       });
       const monoWireMat = new THREE.MeshBasicMaterial({
@@ -960,10 +960,13 @@ export class HoneycombScene {
       for (let i = 0; i < 20; i++) {
         const a = (i / 20) * Math.PI * 2 + 0.14;
         const r = 104 + (i % 4) * 32;
-        const h = 36 + (i % 5) * 16;
-        const geo = createJaggedPeakGeometry(7.5 + (i % 3) * 3, h, 5, 4, 40 + i * 2.3);
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const groundY = cyberHeight(px, pz, r);
+        const h = 48 + (i % 5) * 18;
+        const geo = createJaggedPeakGeometry(8.5 + (i % 3) * 3.2, h, 5, 4, 40 + i * 2.3);
         const spire = new THREE.Mesh(geo, monoMat);
-        spire.position.set(Math.cos(a) * r, -34 + h * 0.5, Math.sin(a) * r);
+        spire.position.set(px, groundY - 16 + h * 0.5, pz);
         group.add(spire);
         if (i % 2 === 0) {
           const wire = new THREE.Mesh(geo, monoWireMat);
@@ -1015,19 +1018,20 @@ export class HoneycombScene {
       );
 
       // Rough craggy jade/slate fjord valley floor directly below the honeycomb rising into jagged mountains outside r > 86
+      const fjordHeight = (x, z, dist) => {
+        const n = ridgedNoise2D(x * 0.015, z * 0.015, 55, 3);
+        const fine = valueNoise2D(x * 0.045, z * 0.045, 71);
+        const outer = THREE.MathUtils.clamp((dist - 84) / 210, 0, 1);
+        const basin = outer * outer * 68;
+        return -40 + n * 10 + fine * 3.5 + basin * (0.45 + n * 0.9);
+      };
       const fjordTerrain = createRoughTerrainMesh({
         size: 880,
         segments: 60,
         seed: 55,
         roughness: 0.93,
         metalness: 0.06,
-        heightFn: (x, z, dist) => {
-          const n = ridgedNoise2D(x * 0.015, z * 0.015, 55, 3);
-          const fine = valueNoise2D(x * 0.045, z * 0.045, 71);
-          const outer = THREE.MathUtils.clamp((dist - 84) / 210, 0, 1);
-          const basin = outer * outer * 68;
-          return -40 + n * 10 + fine * 3.5 + basin * (0.45 + n * 0.9);
-        },
+        heightFn: fjordHeight,
         colorFn: (_x, y, _z, _d, out) => {
           const t = THREE.MathUtils.clamp((y + 42) / 60, 0, 1);
           // Deep teal-emerald crevices transitioning to rough dark slate-jade mountain stone
@@ -1036,23 +1040,26 @@ export class HoneycombScene {
       });
       group.add(fjordTerrain);
 
-      // Jagged rocky coastal crags ringing the outer fjord (r >= 104)
+      // Jagged rocky coastal crags solidly rooted into the outer fjord (r >= 104)
       const cragMat = new THREE.MeshStandardMaterial({
-        color: '#0f2f2f',
+        color: '#133b39',
         emissive: '#064e3b',
-        emissiveIntensity: 0.18,
+        emissiveIntensity: 0.16,
         roughness: 0.95,
         flatShading: true,
       });
       for (let i = 0; i < 18; i++) {
         const a = (i / 18) * Math.PI * 2 + 0.18;
         const r = 108 + (i % 3) * 38;
-        const h = 34 + (i % 4) * 16;
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const groundY = fjordHeight(px, pz, r);
+        const h = 46 + (i % 4) * 18;
         const peak = new THREE.Mesh(
-          createJaggedPeakGeometry(11 + (i % 3) * 4, h, 7, 5, 61 + i * 3.1),
+          createJaggedPeakGeometry(12 + (i % 3) * 4, h, 7, 5, 61 + i * 3.1),
           cragMat
         );
-        peak.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        peak.position.set(px, groundY - 16 + h * 0.5, pz);
         group.add(peak);
       }
 
@@ -1134,6 +1141,13 @@ export class HoneycombScene {
       );
 
       // Rough fractured basalt volcanic caldera floor directly under the game (magma glows in deepest fractures!)
+      const volcanicHeight = (x, z, dist) => {
+        const n = ridgedNoise2D(x * 0.016, z * 0.016, 77, 3);
+        const crack = valueNoise2D(x * 0.048, z * 0.048, 89);
+        const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
+        const rim = outer * outer * 72;
+        return -42 + n * 12 - (crack < 0.34 ? 4.5 : 0) + rim * (0.45 + n * 0.95);
+      };
       const volcanicTerrain = createRoughTerrainMesh({
         size: 880,
         segments: 62,
@@ -1142,13 +1156,7 @@ export class HoneycombScene {
         metalness: 0.06,
         emissive: '#3b0806',
         emissiveIntensity: 0.22,
-        heightFn: (x, z, dist) => {
-          const n = ridgedNoise2D(x * 0.016, z * 0.016, 77, 3);
-          const crack = valueNoise2D(x * 0.048, z * 0.048, 89);
-          const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
-          const rim = outer * outer * 72;
-          return -42 + n * 12 - (crack < 0.34 ? 4.5 : 0) + rim * (0.45 + n * 0.95);
-        },
+        heightFn: volcanicHeight,
         colorFn: (_x, y, _z, dist, out) => {
           if (y < -40.5 && dist < 170) {
             // Glowing molten lava veins in the deepest basalt cracks!
@@ -1165,23 +1173,26 @@ export class HoneycombScene {
       });
       group.add(volcanicTerrain);
 
-      // Jagged, crooked, rough volcanic mountain crags surrounding the outer caldera (r >= 98, NOT smooth cones!)
+      // Jagged, crooked, rough volcanic mountain crags solidly rooted deep into the outer caldera (r >= 98)
       const cragMat = new THREE.MeshStandardMaterial({
-        color: '#1f1215',
+        color: '#2b1619',
         emissive: '#7f1d1d',
-        emissiveIntensity: 0.25,
+        emissiveIntensity: 0.2,
         roughness: 0.96,
         flatShading: true,
       });
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2 + hash2(i, 1, 77) * 0.2;
-        const r = 100 + (i % 4) * 34;
-        const h = 38 + (i % 5) * 18;
+        const r = 104 + (i % 4) * 34;
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const groundY = volcanicHeight(px, pz, r);
+        const h = 48 + (i % 5) * 18;
         const crag = new THREE.Mesh(
-          createJaggedPeakGeometry(10 + (i % 3) * 4.5, h, 7, 5, 90 + i * 2.7),
+          createJaggedPeakGeometry(12 + (i % 3) * 4.5, h, 7, 5, 90 + i * 2.7),
           cragMat
         );
-        crag.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        crag.position.set(px, groundY - 18 + h * 0.5, pz);
         group.add(crag);
       }
 
@@ -1232,19 +1243,20 @@ export class HoneycombScene {
       );
 
       // Rough faceted snow & glacial crevasse floor extending right under the honeycomb and rising into alpine peaks outside r > 84
+      const glacierHeight = (x, z, dist) => {
+        const n = ridgedNoise2D(x * 0.015, z * 0.015, 103, 3);
+        const crevasse = valueNoise2D(x * 0.042, z * 0.042, 117);
+        const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
+        const alpine = outer * outer * 72;
+        return -40 + n * 11 - (crevasse < 0.32 ? 4 : 0) + alpine * (0.48 + n * 0.9);
+      };
       const glacierTerrain = createRoughTerrainMesh({
         size: 880,
         segments: 60,
         seed: 103,
         roughness: 0.89,
         metalness: 0.08,
-        heightFn: (x, z, dist) => {
-          const n = ridgedNoise2D(x * 0.015, z * 0.015, 103, 3);
-          const crevasse = valueNoise2D(x * 0.042, z * 0.042, 117);
-          const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
-          const alpine = outer * outer * 72;
-          return -40 + n * 11 - (crevasse < 0.32 ? 4 : 0) + alpine * (0.48 + n * 0.9);
-        },
+        heightFn: glacierHeight,
         colorFn: (_x, y, _z, _d, out) => {
           if (y < -38.5) {
             // Deep icy blue glacial crevasses
@@ -1258,7 +1270,7 @@ export class HoneycombScene {
       });
       group.add(glacierTerrain);
 
-      // Jagged rough low-poly icebergs & craggy snowy alpine peaks around the perimeter (r >= 98)
+      // Jagged rough low-poly icebergs & craggy snowy alpine peaks solidly rooted into the glacier (r >= 102)
       const icePeakMat = new THREE.MeshStandardMaterial({
         color: '#cbd5e1',
         emissive: '#0c4a6e',
@@ -1277,25 +1289,31 @@ export class HoneycombScene {
       });
       for (let i = 0; i < 22; i++) {
         const a = (i / 22) * Math.PI * 2 + 0.1;
-        const r = 102 + (i % 4) * 34;
-        const h = 36 + (i % 5) * 17;
+        const r = 104 + (i % 4) * 34;
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const groundY = glacierHeight(px, pz, r);
+        const h = 48 + (i % 5) * 18;
         const peak = new THREE.Mesh(
-          createJaggedPeakGeometry(11 + (i % 3) * 4, h, 6, 5, 130 + i * 2.9),
+          createJaggedPeakGeometry(12 + (i % 3) * 4, h, 6, 5, 130 + i * 2.9),
           i % 3 === 0 ? glacierBlockMat : icePeakMat
         );
-        peak.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        peak.position.set(px, groundY - 18 + h * 0.5, pz);
         group.add(peak);
       }
 
-      // Rough jagged ice boulders resting in the glacial valley outside the board (r >= 92)
+      // Rough jagged ice boulders solidly seated into the glacial valley outside the board (r >= 94)
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2 + 0.27;
-        const r = 94 + (i % 3) * 28;
+        const r = 96 + (i % 3) * 28;
+        const px = Math.cos(a) * r;
+        const pz = Math.sin(a) * r;
+        const groundY = glacierHeight(px, pz, r);
         const berg = new THREE.Mesh(
           createCraggyRockGeometry(5.5 + (i % 3) * 2.2, 1, 0.38, 150 + i * 1.9),
           i % 2 === 0 ? glacierBlockMat : icePeakMat
         );
-        berg.position.set(Math.cos(a) * r, -34 + (i % 3) * 3, Math.sin(a) * r);
+        berg.position.set(px, groundY - 1.5, pz);
         berg.scale.set(1.2, 0.75, 1.1);
         group.add(berg);
       }
