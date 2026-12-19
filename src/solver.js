@@ -3,7 +3,7 @@ import { createHexGrid, hexKey, hexDistance } from './hex.js';
 export const DIFFICULTIES = {
   small: {
     id: 'small',
-    label: 'Small (37 Rooms)',
+    label: 'Easy (37 Rooms)',
     radius: 3,
     mineRatio: 0.25,
     minDeductions: 3,
@@ -19,7 +19,7 @@ export const DIFFICULTIES = {
   },
   large: {
     id: 'large',
-    label: 'Large (91 Rooms)',
+    label: 'Hard (91 Rooms)',
     radius: 5,
     mineRatio: 0.26,
     minDeductions: 10,
@@ -27,7 +27,7 @@ export const DIFFICULTIES = {
   },
   honeycomb: {
     id: 'honeycomb',
-    label: 'Extra Large (127 Rooms)',
+    label: 'Expert (127 Rooms)',
     radius: 6,
     mineRatio: 0.26,
     minDeductions: 14,
@@ -35,7 +35,7 @@ export const DIFFICULTIES = {
   },
   extreme: {
     id: 'extreme',
-    label: 'Extreme (169 Rooms)',
+    label: 'Master (169 Rooms)',
     radius: 7,
     mineRatio: 0.29,
     minDeductions: 20,

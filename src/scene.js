@@ -14,6 +14,64 @@ export const WALL_THICKNESS = 0.26;
 export const POST_RADIUS = 0.21;
 export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
 
+export const BACKGROUND_THEMES = {
+  space: {
+    id: 'space',
+    label: 'Deep Space',
+    bg: '#060a13',
+    fog: '#060a13',
+    hemiSky: '#d8eeff',
+    hemiGround: '#131d30',
+    rim: '#38bdf8',
+    starColor: '#7dd3fc',
+    starsOpacity: 0.55,
+  },
+  indigo: {
+    id: 'indigo',
+    label: 'Midnight Indigo',
+    bg: '#0b0e26',
+    fog: '#0b0e26',
+    hemiSky: '#ddd6fe',
+    hemiGround: '#1a1538',
+    rim: '#a78bfa',
+    starColor: '#c4b5fd',
+    starsOpacity: 0.65,
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Emerald Void',
+    bg: '#041417',
+    fog: '#041417',
+    hemiSky: '#ccfbf1',
+    hemiGround: '#0a2426',
+    rim: '#34d399',
+    starColor: '#5eead4',
+    starsOpacity: 0.55,
+  },
+  volcanic: {
+    id: 'volcanic',
+    label: 'Volcanic Dusk',
+    bg: '#16090e',
+    fog: '#16090e',
+    hemiSky: '#fde68a',
+    hemiGround: '#291117',
+    rim: '#fb923c',
+    starColor: '#fdba74',
+    starsOpacity: 0.5,
+  },
+  arctic: {
+    id: 'arctic',
+    label: 'Arctic Slate',
+    bg: '#142033',
+    fog: '#142033',
+    hemiSky: '#f0f9ff',
+    hemiGround: '#1e2f4a',
+    rim: '#93c5fd',
+    starColor: '#e0f2fe',
+    starsOpacity: 0.35,
+  },
+};
+
 const CLUE_COLORS = {
   0: '#22d3ee',
   1: '#38bdf8',
@@ -270,17 +328,20 @@ export class HoneycombScene {
     this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
-    // Studio overhead lighting
-    const hemi = new THREE.HemisphereLight('#d8eeff', '#131d30', 1.25);
-    this.scene.add(hemi);
+    // Studio overhead lighting (stored so background themes can re-tint cleanly)
+    this.hemiLight = new THREE.HemisphereLight('#d8eeff', '#131d30', 1.25);
+    this.scene.add(this.hemiLight);
 
     const keyLight = new THREE.DirectionalLight('#e2f2ff', 1.15);
     keyLight.position.set(22, 48, 28);
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.55);
-    rimLight.position.set(-28, 30, -24);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight('#38bdf8', 0.55);
+    this.rimLight.position.set(-28, 30, -24);
+    this.scene.add(this.rimLight);
+
+    // Subtle ambient starfield backdrop below/around the floating honeycomb
+    this._createStarfield();
 
     this.characterLight = new THREE.PointLight('#38bdf8', 4.5, 16, 1.4);
     this.scene.add(this.characterLight);
@@ -353,21 +414,22 @@ export class HoneycombScene {
 
     this.hoveredKey = null;
     this.hoverRing = null;
-    this.playerTransparent = true;
+    // Starts solid/untransparent; user presses T to toggle transparency ON/OFF
+    this.playerTransparent = false;
     this.character = this._createCharacterPiece({
       jacketColor: '#0ea5e9',
-      jacketEmissive: '#0284c7',
-      accentColor: '#22d3ee',
+      skinColor: '#f5cba7',
+      hairColor: '#1e293b',
     });
     this.characterPos = new THREE.Vector3(0, 0, 0);
     this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
 
-    // Rival human character for 2-Player Race mode (coral/rose jacket)
+    // Rival human character for Multiplayer & VS AI Race mode
     this.rivalCharacter = this._createCharacterPiece({
       jacketColor: '#f43f5e',
-      jacketEmissive: '#be123c',
-      accentColor: '#fb7185',
+      skinColor: '#f5cba7',
+      hairColor: '#1e293b',
     });
     this.rivalCharacter.visible = false;
     this.rivalPos = new THREE.Vector3(0, 0, 0);
@@ -381,23 +443,58 @@ export class HoneycombScene {
     window.addEventListener('resize', this._onResize);
   }
 
+  _createStarfield() {
+    const count = 420;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const r = 75 + Math.random() * 190;
+      const theta = Math.random() * Math.PI * 2;
+      positions[i * 3] = Math.cos(theta) * r;
+      positions[i * 3 + 1] = -38 + Math.random() * 55;
+      positions[i * 3 + 2] = Math.sin(theta) * r;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.starMat = new THREE.PointsMaterial({
+      color: '#7dd3fc',
+      size: 1.35,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    this.starfield = new THREE.Points(geo, this.starMat);
+    this.scene.add(this.starfield);
+  }
+
+  setBackgroundTheme(themeId) {
+    const theme = BACKGROUND_THEMES[themeId] || BACKGROUND_THEMES.space;
+    this.scene.background.set(theme.bg);
+    if (this.scene.fog) this.scene.fog.color.set(theme.fog);
+    this.hemiLight.color.set(theme.hemiSky);
+    this.hemiLight.groundColor.set(theme.hemiGround);
+    this.rimLight.color.set(theme.rim);
+    if (this.starMat) {
+      this.starMat.color.set(theme.starColor);
+      this.starMat.opacity = theme.starsOpacity;
+    }
+  }
+
   _createCharacterPiece({
     jacketColor = '#0ea5e9',
-    jacketEmissive = '#0284c7',
-    accentColor = '#22d3ee',
+    skinColor = '#f5cba7',
+    hairColor = '#1e293b',
   } = {}) {
     const group = new THREE.Group();
 
-    const charOpacity = this.playerTransparent ? 0.52 : 1.0;
-    const haloOpacity = this.playerTransparent ? 0.45 : 0.78;
+    const charOpacity = this.playerTransparent ? 0.5 : 1.0;
+    const haloOpacity = this.playerTransparent ? 0.45 : 0.82;
 
-    // Subtle ground ring beneath the character's feet (helps visibility without blocking floor numbers)
     const haloGeo = new THREE.RingGeometry(0.68, 0.9, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
-        color: accentColor,
+        color: jacketColor,
         transparent: true,
         opacity: haloOpacity,
         side: THREE.DoubleSide,
@@ -410,14 +507,14 @@ export class HoneycombScene {
     const bodyGroup = new THREE.Group();
 
     const matSkin = new THREE.MeshStandardMaterial({
-      color: '#f5cba7',
+      color: skinColor,
       roughness: 0.55,
       metalness: 0.05,
       transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matHair = new THREE.MeshStandardMaterial({
-      color: '#1e293b',
+      color: hairColor,
       roughness: 0.7,
       metalness: 0.1,
       transparent: this.playerTransparent,
@@ -425,8 +522,8 @@ export class HoneycombScene {
     });
     const matJacket = new THREE.MeshStandardMaterial({
       color: jacketColor,
-      emissive: jacketEmissive,
-      emissiveIntensity: 0.3,
+      emissive: jacketColor,
+      emissiveIntensity: 0.22,
       roughness: 0.45,
       metalness: 0.15,
       transparent: this.playerTransparent,
@@ -459,7 +556,7 @@ export class HoneycombScene {
       opacity: charOpacity,
     });
     const matPackStrip = new THREE.MeshBasicMaterial({
-      color: accentColor,
+      color: jacketColor,
       transparent: this.playerTransparent,
       opacity: charOpacity,
     });
@@ -475,7 +572,6 @@ export class HoneycombScene {
       matPackStrip,
     ];
 
-    // Articulated Legs (pivoted at hips y = 0.92)
     function makeLeg(sideX) {
       const pivot = new THREE.Group();
       pivot.position.set(sideX, 0.92, 0);
@@ -495,12 +591,10 @@ export class HoneycombScene {
     const rightLegPivot = makeLeg(0.2);
     bodyGroup.add(leftLegPivot, rightLegPivot);
 
-    // Torso (explorer jacket)
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.86, 0.44), matJacket);
     torso.position.y = 1.35;
     bodyGroup.add(torso);
 
-    // Small backpack on back (-Z) with accent reflector strip
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.24), matPack);
     pack.position.set(0, 1.38, -0.32);
     bodyGroup.add(pack);
@@ -509,7 +603,6 @@ export class HoneycombScene {
     packStrip.position.set(0, 1.44, -0.44);
     bodyGroup.add(packStrip);
 
-    // Articulated Arms (pivoted at shoulders y = 1.70)
     function makeArm(sideX) {
       const pivot = new THREE.Group();
       pivot.position.set(sideX, 1.7, 0);
@@ -529,7 +622,6 @@ export class HoneycombScene {
     const rightArmPivot = makeArm(0.52);
     bodyGroup.add(leftArmPivot, rightArmPivot);
 
-    // Neck + Head
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 10), matSkin);
     neck.position.y = 1.84;
     bodyGroup.add(neck);
@@ -538,7 +630,6 @@ export class HoneycombScene {
     head.position.y = 2.18;
     bodyGroup.add(head);
 
-    // Hair cap
     const hairTop = new THREE.Mesh(
       new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
       matHair
@@ -550,7 +641,6 @@ export class HoneycombScene {
     hairBack.position.set(0, 2.12, -0.22);
     bodyGroup.add(hairBack);
 
-    // Eyes facing forward (+Z)
     const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
     const leftEye = new THREE.Mesh(eyeGeo, matEye);
     leftEye.position.set(-0.12, 2.19, 0.33);
@@ -570,8 +660,29 @@ export class HoneycombScene {
       leftLegPivot,
       rightLegPivot,
       charMaterials,
+      matJacket,
+      matSkin,
+      matHair,
+      matPackStrip,
     };
     return group;
+  }
+
+  setCharacterAppearance(which, { jacketColor, skinColor, hairColor } = {}) {
+    const piece = which === 'rival' ? this.rivalCharacter : this.character;
+    if (!piece || !piece.userData) return;
+    const { matJacket, matSkin, matHair, matPackStrip, halo } = piece.userData;
+    if (jacketColor) {
+      matJacket.color.set(jacketColor);
+      matJacket.emissive.set(jacketColor);
+      matPackStrip.color.set(jacketColor);
+      halo.material.color.set(jacketColor);
+      if (which === 'player') {
+        this.characterLight.color.set(jacketColor);
+      }
+    }
+    if (skinColor) matSkin.color.set(skinColor);
+    if (hairColor) matHair.color.set(hairColor);
   }
 
   setPlayerTransparency(enabled) {
@@ -875,11 +986,12 @@ export class HoneycombScene {
     this.setRivalTransform(x, targetZ, this.rivalYaw, 0);
     this.setRivalVisible(true);
 
-    // Spawn expanding coral teleport ring on arrival
+    // Spawn expanding teleport ring matching rival's jacket color on arrival
+    const rivalAccent = this.rivalCharacter?.userData?.matJacket?.color?.getStyle() || '#fb7185';
     const ringGeo = new THREE.RingGeometry(0.55, 0.92, 24);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: '#fb7185',
+      color: rivalAccent,
       transparent: true,
       opacity: 0.92,
       side: THREE.DoubleSide,

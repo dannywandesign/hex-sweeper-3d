@@ -1,7 +1,7 @@
 import { Peer } from 'peerjs';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const DISCOVERY_CHANNEL = 'hexsweeper3d-local-discovery';
+export const LOCAL_ROOM_CODE = 'LOCAL';
 
 export function generateRoomCode() {
   let out = '';
@@ -14,12 +14,7 @@ export function generateRoomCode() {
 export function normalizeRoomCode(raw) {
   const trimmed = String(raw || '').trim().toUpperCase();
   if (!trimmed) return '';
-
-  // Support Same-Wi-Fi Local Quick Rooms (e.g. WIFI-1, LOCAL-1, ROOM-1)
-  const localMatch = trimmed.match(/^(?:WIFI|LOCAL|ROOM)[-\s_]?([1-9A-Z]{1,6})$/);
-  if (localMatch) {
-    return `WIFI-${localMatch[1]}`;
-  }
+  if (trimmed === LOCAL_ROOM_CODE || trimmed === 'LOCAL-ROOM') return LOCAL_ROOM_CODE;
 
   const cleaned = trimmed.replace(/[^A-Z0-9]/g, '');
   if (!cleaned) return '';
@@ -33,148 +28,151 @@ export function normalizeRoomCode(raw) {
 }
 
 /**
- * Watches same-browser local hosted rooms via BroadcastChannel so players
- * on the same device can join in one click, while devices on the same Wi-Fi
- * connect directly via WebRTC LAN ICE candidates using Room Code or WIFI-1/2/3.
- */
-export function createLocalRoomWatcher(onRoomsChange) {
-  const rooms = new Map();
-  let bc = null;
-  let pruneTimer = null;
-
-  function emit() {
-    const now = Date.now();
-    for (const [code, info] of rooms.entries()) {
-      if (now - info.ts > 4500) rooms.delete(code);
-    }
-    onRoomsChange([...rooms.values()]);
-  }
-
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      bc = new BroadcastChannel(DISCOVERY_CHANNEL);
-      bc.onmessage = (e) => {
-        const d = e.data;
-        if (!d) return;
-        if (d.type === 'announce' && d.code) {
-          rooms.set(d.code, {
-            code: d.code,
-            difficultyLabel: d.difficultyLabel || 'Medium',
-            ts: Date.now(),
-          });
-          emit();
-        } else if (d.type === 'close' && d.code) {
-          rooms.delete(d.code);
-          emit();
-        }
-      };
-      bc.postMessage({ type: 'ping' });
-      pruneTimer = setInterval(emit, 2000);
-    } catch {
-      bc = null;
-    }
-  }
-
-  return {
-    refresh() {
-      if (bc) {
-        try {
-          bc.postMessage({ type: 'ping' });
-        } catch {
-          // ignore
-        }
-      }
-      emit();
-    },
-    stop() {
-      if (pruneTimer) clearInterval(pruneTimer);
-      if (bc) {
-        try {
-          bc.close();
-        } catch {
-          // ignore
-        }
-      }
-    },
-  };
-}
-
-/**
  * Free peer-to-peer 2-player race transport for static hosting (GitHub Pages).
- * - Devices on the same Wi-Fi automatically negotiate direct local LAN WebRTC paths
- *   via ICE host candidates (with PeerJS signaling).
- * - Tabs on the same browser also have an instant BroadcastChannel fast-path + discovery.
+ * - Supports automatic Local Room entry (`enterLocalRoom`): first player in automatically
+ *   becomes Host, second player automatically joins as Guest, and Host can transfer Host anytime!
+ * - Also supports private `HEX-XXXX` Room Codes & Invite Links via WebRTC (PeerJS) + BroadcastChannel.
  */
 export class RaceSession {
-  constructor({ onStatus, onConnected, onMessage, onDisconnected }) {
+  constructor({ onStatus, onWaitingHost, onConnected, onMessage, onDisconnected }) {
     this.onStatus = onStatus || (() => {});
+    this.onWaitingHost = onWaitingHost || (() => {});
     this.onConnected = onConnected || (() => {});
     this.onMessage = onMessage || (() => {});
     this.onDisconnected = onDisconnected || (() => {});
 
     this.role = null; // 'host' | 'guest'
     this.roomCode = null;
-    this.difficultyLabel = 'Medium (61 Rooms)';
+    this.isLocalRoom = false;
     this.peer = null;
     this.conn = null;
     this.bc = null;
-    this.discoveryBc = null;
-    this.announceTimer = null;
     this.transport = null; // 'webrtc' | 'local'
     this.connected = false;
     this.closed = false;
     this.localClientId = Math.random().toString(36).slice(2, 10);
     this._joinRetryTimer = null;
+    this._localProbeTimer = null;
   }
 
   _peerIdForCode(code) {
     return `hexsweeper3d-race-${code.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
   }
 
-  setDifficultyLabel(label) {
-    this.difficultyLabel = label;
-    this._broadcastAnnounce();
+  setRole(newRole) {
+    this.role = newRole;
   }
 
-  _broadcastAnnounce() {
-    if (this.closed || this.role !== 'host' || this.connected || !this.discoveryBc || !this.roomCode) {
-      return;
-    }
-    try {
-      this.discoveryBc.postMessage({
-        type: 'announce',
-        code: this.roomCode,
-        difficultyLabel: this.difficultyLabel,
-      });
-    } catch {
-      // ignore
-    }
-  }
-
-  host(roomCode = generateRoomCode(), difficultyLabel = 'Medium (61 Rooms)') {
+  /**
+   * Automatic Local Room: checks if someone is already hosting the Local Room
+   * (on this browser or same Wi-Fi). If yes, joins them as Guest; if no, becomes Host!
+   */
+  enterLocalRoom() {
     this.disconnect();
     this.closed = false;
-    this.role = 'host';
-    this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
-    this.difficultyLabel = difficultyLabel;
-    this.onStatus(`Opening waiting room ${this.roomCode}...`, 'connecting');
+    this.isLocalRoom = true;
+    this.roomCode = LOCAL_ROOM_CODE;
+    this.role = 'guest'; // probe as guest first
+    this.onStatus('Checking Local Room for an existing host...', 'connecting');
 
-    // 1. Local BroadcastChannel + discovery heartbeat
-    this._setupBroadcastChannel();
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        this.discoveryBc = new BroadcastChannel(DISCOVERY_CHANNEL);
-        this.discoveryBc.onmessage = (e) => {
-          if (e.data && e.data.type === 'ping') this._broadcastAnnounce();
-        };
-        this._broadcastAnnounce();
-        this.announceTimer = setInterval(() => this._broadcastAnnounce(), 1600);
-      } catch {
-        this.discoveryBc = null;
+    let promoted = false;
+    const becomeLocalHost = () => {
+      if (this.closed || this.connected || promoted) return;
+      promoted = true;
+      if (this._localProbeTimer) {
+        clearTimeout(this._localProbeTimer);
+        this._localProbeTimer = null;
       }
+      // Cleanly take over LOCAL_ROOM_CODE as Host!
+      if (this.peer) {
+        try {
+          this.peer.destroy();
+        } catch {
+          // ignore
+        }
+        this.peer = null;
+      }
+      this.role = 'host';
+      this.onWaitingHost(LOCAL_ROOM_CODE);
+      this.onStatus('You are first in the Local Room (Host) — waiting for Player 2...', 'waiting');
+
+      // Re-open PeerJS under the LOCAL host peer ID for cross-device same-Wi-Fi players
+      const peerId = this._peerIdForCode(LOCAL_ROOM_CODE);
+      try {
+        this.peer = new Peer(peerId, { debug: 0 });
+        this.peer.on('open', () => {
+          if (this.closed || this.connected) return;
+          this.onStatus('Local Room open (Host) — waiting for another player to join...', 'waiting');
+        });
+        this.peer.on('connection', (conn) => {
+          if (this.closed || this.connected) {
+            conn.close();
+            return;
+          }
+          this._attachWebRTC(conn);
+        });
+        this.peer.on('error', (err) => {
+          if (this.closed || this.connected) return;
+          if (err && err.type === 'unavailable-id') {
+            // Someone else on the same Wi-Fi grabbed Host at the exact same instant -> join them!
+            this.join(LOCAL_ROOM_CODE, { isLocalRoom: true });
+          }
+        });
+      } catch {
+        // BroadcastChannel remains active for same-browser play
+      }
+    };
+
+    // 1. Instant same-browser BroadcastChannel probe
+    this._setupBroadcastChannel();
+    if (this.bc) {
+      this.bc.postMessage({
+        __sys: 'hello',
+        from: this.localClientId,
+        role: 'guest',
+      });
     }
 
-    // 2. PeerJS WebRTC Host (uses direct LAN ICE candidates on same Wi-Fi, plus works online)
+    // 2. PeerJS same-Wi-Fi host probe (tries connecting to existing LOCAL host)
+    const hostPeerId = this._peerIdForCode(LOCAL_ROOM_CODE);
+    try {
+      this.peer = new Peer(undefined, { debug: 0 });
+      this.peer.on('open', () => {
+        if (this.closed || this.connected || promoted) return;
+        const conn = this.peer.connect(hostPeerId, { reliable: true });
+        this._attachWebRTC(conn);
+      });
+      this.peer.on('error', (err) => {
+        if (this.closed || this.connected || promoted) return;
+        if (err && err.type === 'peer-unavailable') {
+          // Confirmed no remote WebRTC host yet; wait a brief moment for local BC reply, then become Host
+          if (!this._localProbeTimer) {
+            this._localProbeTimer = setTimeout(becomeLocalHost, 280);
+          }
+        }
+      });
+    } catch {
+      // Fallback straight to short BC probe timeout
+    }
+
+    // If no existing local or Wi-Fi host responds within 1.1s, automatically become Host!
+    this._localProbeTimer = setTimeout(becomeLocalHost, 1100);
+    return LOCAL_ROOM_CODE;
+  }
+
+  host(roomCode = generateRoomCode()) {
+    this.disconnect();
+    this.closed = false;
+    this.isLocalRoom = false;
+    this.role = 'host';
+    this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
+    this.onStatus(`Opening waiting room ${this.roomCode}...`, 'connecting');
+    this.onWaitingHost(this.roomCode);
+
+    // 1. BroadcastChannel fast-path
+    this._setupBroadcastChannel();
+
+    // 2. PeerJS WebRTC Host
     const peerId = this._peerIdForCode(this.roomCode);
     try {
       this.peer = new Peer(peerId, { debug: 0 });
@@ -198,14 +196,7 @@ export class RaceSession {
       this.peer.on('error', (err) => {
         if (this.closed || this.connected) return;
         if (err && err.type === 'unavailable-id') {
-          if (this.roomCode.startsWith('WIFI-')) {
-            this.onStatus(
-              `${this.roomCode} is already hosted on this Wi-Fi. Try another Local Wi-Fi room or Join it!`,
-              'error'
-            );
-            return;
-          }
-          this.host(generateRoomCode(), this.difficultyLabel);
+          this.host(generateRoomCode());
           return;
         }
         this.onStatus(`Waiting Room ${this.roomCode} open (local mode ready)...`, 'waiting');
@@ -217,20 +208,21 @@ export class RaceSession {
     return this.roomCode;
   }
 
-  join(rawCode) {
+  join(rawCode, { isLocalRoom = false } = {}) {
     const code = normalizeRoomCode(rawCode);
     if (!code) {
-      this.onStatus('Please enter a Room Code (e.g. HEX-7K4M or WIFI-1).', 'error');
+      this.onStatus('Please enter a valid Room Code (e.g. HEX-7K4M).', 'error');
       return null;
     }
 
     this.disconnect();
     this.closed = false;
+    this.isLocalRoom = isLocalRoom || code === LOCAL_ROOM_CODE;
     this.role = 'guest';
     this.roomCode = code;
     this.onStatus(`Joining waiting room ${code}...`, 'connecting');
 
-    // 1. Try local BroadcastChannel handshake immediately
+    // 1. BroadcastChannel handshake
     this._setupBroadcastChannel();
     if (this.bc) {
       this.bc.postMessage({
@@ -240,7 +232,7 @@ export class RaceSession {
       });
     }
 
-    // 2. Connect via PeerJS WebRTC (direct LAN over same Wi-Fi or online)
+    // 2. PeerJS WebRTC connect
     const hostPeerId = this._peerIdForCode(code);
     try {
       this.peer = new Peer(undefined, { debug: 0 });
@@ -275,20 +267,6 @@ export class RaceSession {
     return code;
   }
 
-  _stopAnnouncing() {
-    if (this.announceTimer) {
-      clearInterval(this.announceTimer);
-      this.announceTimer = null;
-    }
-    if (this.discoveryBc && this.roomCode) {
-      try {
-        this.discoveryBc.postMessage({ type: 'close', code: this.roomCode });
-      } catch {
-        // ignore
-      }
-    }
-  }
-
   _setupBroadcastChannel() {
     if (typeof BroadcastChannel === 'undefined' || !this.roomCode) return;
     try {
@@ -299,9 +277,12 @@ export class RaceSession {
         if (!data || data.from === this.localClientId) return;
 
         if (data.__sys === 'hello' && this.role === 'host' && !this.connected) {
+          if (this._localProbeTimer) {
+            clearTimeout(this._localProbeTimer);
+            this._localProbeTimer = null;
+          }
           this.transport = 'local';
           this.connected = true;
-          this._stopAnnouncing();
           this.bc.postMessage({ __sys: 'accept', from: this.localClientId });
           this.onStatus('Player 2 joined the waiting room! Click Start Race when ready.', 'connected');
           this.onConnected('host');
@@ -310,6 +291,10 @@ export class RaceSession {
 
         if (data.__sys === 'accept' && this.role === 'guest' && !this.connected) {
           if (this._joinRetryTimer) clearTimeout(this._joinRetryTimer);
+          if (this._localProbeTimer) {
+            clearTimeout(this._localProbeTimer);
+            this._localProbeTimer = null;
+          }
           this.transport = 'local';
           this.connected = true;
           this.onStatus('In Waiting Room — waiting for Host to start the race...', 'connected');
@@ -337,9 +322,12 @@ export class RaceSession {
     conn.on('open', () => {
       if (this.closed || this.connected) return;
       if (this._joinRetryTimer) clearTimeout(this._joinRetryTimer);
+      if (this._localProbeTimer) {
+        clearTimeout(this._localProbeTimer);
+        this._localProbeTimer = null;
+      }
       this.transport = 'webrtc';
       this.connected = true;
-      this._stopAnnouncing();
       this.onStatus(
         this.role === 'host'
           ? 'Player 2 joined the waiting room! Click Start Race when ready.'
@@ -378,18 +366,13 @@ export class RaceSession {
 
   disconnect() {
     this.closed = true;
-    this._stopAnnouncing();
     if (this._joinRetryTimer) {
       clearTimeout(this._joinRetryTimer);
       this._joinRetryTimer = null;
     }
-    if (this.discoveryBc) {
-      try {
-        this.discoveryBc.close();
-      } catch {
-        // ignore
-      }
-      this.discoveryBc = null;
+    if (this._localProbeTimer) {
+      clearTimeout(this._localProbeTimer);
+      this._localProbeTimer = null;
     }
     if (this.transport === 'local' && this.bc) {
       try {
@@ -426,5 +409,6 @@ export class RaceSession {
     this.transport = null;
     this.role = null;
     this.roomCode = null;
+    this.isLocalRoom = false;
   }
 }

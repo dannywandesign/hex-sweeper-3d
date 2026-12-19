@@ -5,35 +5,37 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 **Play Live:** https://dannywandesign.github.io/hex-sweeper-3d/
 
 ## How It Works
-- **Point & Click Room-to-Room Jumping:** Start at the green-outlined **START** chamber and click any explored room or adjacent `?` chamber to jump your stylized 3D human explorer over the solid hexagonal walls toward **EXIT**.
+- **Point & Click Room-to-Room Jumping:** Start at the green-outlined **START** chamber and click any explored room or adjacent `?` chamber to jump your customizable 3D human explorer over the solid hexagonal walls toward **EXIT**.
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Race / VS AI** mode, it triggers a **5-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Toggleable Character Transparency:** Characters start semi-transparent so room numbers stay readable right underneath them from bird's-eye view — press `T` anytime to toggle transparency on or off for all characters.
+- **Toggleable Character Transparency:** Characters start solid (opaque) — press `T` anytime (or toggle in **Profile**) to turn transparency on/off for all characters so you can read room numbers underneath.
 
 ## Difficulties
 | Difficulty | Rooms | Maze ID Prefix |
 | --- | --- | --- |
-| **Small** | 37 | `S-` |
+| **Easy** | 37 | `S-` |
 | **Medium** | 61 | `M-` |
-| **Large** | 91 | `L-` |
-| **Extra Large** | 127 | `H-` |
-| **Extreme** | 169 | `X-` |
+| **Hard** | 91 | `L-` |
+| **Expert** | 127 | `H-` |
+| **Master** | 169 | `X-` |
+
+## Player Profile & Style
+Click **Profile** in the top-right corner to customize and save:
+- **Multiplayer Display Name** (shown in Waiting Rooms, live race bar, and results)
+- **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
+- **Background Style** (`Deep Space`, `Midnight Indigo`, `Emerald Void`, `Volcanic Dusk`, `Arctic Slate`)
+- **Character Transparency** toggle
 
 ## Competitive Maze IDs
-Every maze has a deterministic **Maze ID** (for example `M-4K9Z2B`) that encodes both board size and seed. Copy and share a Maze ID — or share the `?maze=M-4K9Z2B` URL directly — so friends can play the exact same maze and compare completion times.
+Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.
 
 ## Multiplayer & VS AI Race Mode
 Click **Race Mode** in the top-right corner to race head-to-head on the exact same maze with separate fog of war:
-- **Host Race / Join Race (Local Wi-Fi & Online):**
-  - Use 1-click **Wi-Fi Room 1 / 2 / 3** quick rooms (plus automatic local room detection) for easy same-Wi-Fi play, or create a private `HEX-XXXX` Room Code / `?race=...` Invite Link for online peer-to-peer WebRTC play.
-  - Both players meet in a **Waiting Room** where the Host can edit the maze difficulty live and click **Start Race** when ready (`3 – 2 – 1 – GO!`).
-- **VS AI (`Easy` / `Medium` / `Hard`):**
-  - Race a real Minesweeper-deducing AI opponent with its own fog of war across any difficulty:
-    - **Easy:** Relaxed pace, occasional wandering and bomb mistakes.
-    - **Medium:** Steady logical deduction with rare missteps.
-    - **Hard:** Fast, pure logical deduction that never hits a bomb.
-- **Anti-Copy Periodic Teleport:** Every **5–10 seconds**, your opponent (coral jacket) teleports to their current location with a pulse ring so you can track their progress without copying their route step-by-step.
+- **Local Room:** First person in automatically becomes **Host** and enters the Waiting Room; the second player on the same Wi-Fi/device joins automatically. The Host can edit maze difficulty, click **Make Host** to transfer Host control to the other player anytime, and click **Start Race** when ready.
+- **Host / Join (Private Room):** Create a private `HEX-XXXX` Room Code or `?race=...` Invite Link for online peer-to-peer WebRTC play in the same Host-controlled Waiting Room.
+- **VS AI (`Easy` / `Medium` / `Hard`):** Race a Minesweeper-deducing AI opponent with its own fog of war across any difficulty.
+- **Anti-Copy Periodic Teleport:** Every **5–10 seconds**, your opponent teleports to their current room with a pulse ring so you can track their progress without copying their route step-by-step.
 
 ## Controls
 - **Left-Click** — Jump to an explored room or open an adjacent sealed `?` room
