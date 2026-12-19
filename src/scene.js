@@ -260,7 +260,7 @@ export class HoneycombScene {
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      320
+      400
     );
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -332,14 +332,14 @@ export class HoneycombScene {
     this.boardGroup = new THREE.Group();
     this.scene.add(this.boardGroup);
 
-    // Camera parameters
+    // Camera parameters (starts in overhead bird's-eye view)
     this.camTarget = new THREE.Vector3(0, 0, 0);
     this.camTargetDesired = new THREE.Vector3(0, 0, 0);
     this.camAzimuth = 0;
-    this.camPolar = 0.68;
-    this.camDistance = 72;
-    this.camDistanceDesired = 72;
-    this.defaultCamDistance = 72;
+    this.camPolar = 0.08;
+    this.camDistance = 98;
+    this.camDistanceDesired = 98;
+    this.defaultCamDistance = 98;
 
     this.rooms = new Map();
     this.interiorEdges = [];
@@ -723,11 +723,11 @@ export class HoneycombScene {
     const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
     const tanHalfFov = Math.tan(halfFovRad);
     const boardHalfW = (radius * 2 + 1) * HEX_APOTHEM_WORLD;
-    const boardHalfH = (radius * 1.5 + 1) * HEX_RADIUS_WORLD * Math.cos(0.68);
-    // Start comfortably zoomed out so the whole honeycomb has clean breathing room
+    const boardHalfH = (radius * 1.5 + 1) * HEX_RADIUS_WORLD;
+    // Bird's-eye overhead framing with generous margin around the full honeycomb
     const distW = (boardHalfW * 1.44) / (tanHalfFov * aspect);
-    const distH = (boardHalfH * 1.68) / tanHalfFov;
-    return Math.max(48, Math.min(165, Math.max(distW, distH)));
+    const distH = (boardHalfH * 1.46) / tanHalfFov;
+    return Math.max(54, Math.min(185, Math.max(distW, distH)));
   }
 
   resetCamera({ instant = false, focusPos = null } = {}) {
@@ -735,7 +735,7 @@ export class HoneycombScene {
       this.defaultCamDistance = this._computeFitDistance(this.board.radius);
     }
     this.camAzimuth = 0;
-    this.camPolar = 0.68;
+    this.camPolar = 0.08;
     this.camDistanceDesired = this.defaultCamDistance;
     if (focusPos) {
       this.camTargetDesired.set(focusPos.x, 0, focusPos.z);
@@ -750,7 +750,7 @@ export class HoneycombScene {
 
   orbitCamera(deltaAzimuth, deltaPolar) {
     this.camAzimuth += deltaAzimuth;
-    this.camPolar = Math.max(0.22, Math.min(1.12, this.camPolar + deltaPolar));
+    this.camPolar = Math.max(0.04, Math.min(1.12, this.camPolar + deltaPolar));
   }
 
   panCamera(screenDx, screenDy) {
@@ -769,7 +769,7 @@ export class HoneycombScene {
   }
 
   zoomCamera(delta) {
-    this.camDistanceDesired = Math.max(18, Math.min(180, this.camDistanceDesired + delta));
+    this.camDistanceDesired = Math.max(18, Math.min(210, this.camDistanceDesired + delta));
   }
 
   pickHexAtClientPos(clientX, clientY) {

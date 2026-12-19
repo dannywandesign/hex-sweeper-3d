@@ -87,16 +87,17 @@
         <div class="drawer-grid">
           <div class="drawer-col">
             <h3>Point &amp; Click</h3>
-            <div class="kb-row"><kbd>Left-Click</kbd><span>Move piece to room / open sealed <strong class="c-cyan">?</strong> room</span></div>
-            <div class="kb-row"><kbd>Right-Click</kbd><span>Place or remove red <strong class="c-red">⚑ Bomb Flag</strong></span></div>
-            <div class="kb-row"><kbd>Left-Drag</kbd><span>Orbit / rotate 3D camera around maze</span></div>
+            <div class="kb-row"><kbd>Left-Click</kbd><span>Jump piece to room / open sealed <strong class="c-cyan">?</strong> room</span></div>
+            <div class="kb-row"><kbd>Right-Click</kbd> / <kbd>F</kbd><span>Place or remove red <strong class="c-red">⚑ Bomb Flag</strong> on hovered room</span></div>
+            <div class="kb-row"><kbd>Left-Drag</kbd><span>Orbit / tilt 3D camera around maze</span></div>
             <div class="kb-row"><kbd>Right / Mid-Drag</kbd><span>Pan camera across the honeycomb</span></div>
             <div class="kb-row"><kbd>Scroll Wheel</kbd><span>Zoom camera in &amp; out</span></div>
           </div>
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
-            <div class="kb-row"><kbd>C</kbd><span>Reset / recenter overhead camera</span></div>
-            <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate overhead view left / right</span></div>
+            <div class="kb-row"><kbd>F</kbd><span>Flag / unflag the hovered sealed <strong class="c-cyan">?</strong> room</span></div>
+            <div class="kb-row"><kbd>C</kbd><span>Reset to bird's-eye overhead view</span></div>
+            <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate view left / right</span></div>
             <div class="kb-row"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom camera in / out</span></div>
             <div class="kb-row"><kbd>R</kbd><span>Generate a new solvable maze</span></div>
             <div class="kb-row"><kbd>K</kbd> / <kbd>?</kbd><span>Expand or collapse this panel</span></div>
@@ -106,11 +107,11 @@
 
       <!-- High-Contrast Always-Visible Bottom Controls Bar -->
       <div id="controls-bar" class="controls-bar">
-        <span class="ctrl-item"><kbd>Left-Click</kbd> Move / Open Room</span>
+        <span class="ctrl-item"><kbd>Left-Click</kbd> Jump / Open Room</span>
         <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>Right-Click</kbd> Flag Bomb</span>
+        <span class="ctrl-item"><kbd>Right-Click</kbd> / <kbd>F</kbd> Flag Bomb</span>
         <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>Drag</kbd> Rotate View</span>
+        <span class="ctrl-item"><kbd>Drag</kbd> Tilt / Rotate</span>
         <span class="ctrl-sep">•</span>
         <span class="ctrl-item"><kbd>Scroll</kbd> Zoom</span>
         <button id="btn-toggle-controls" class="btn-controls-toggle" aria-expanded="false">
@@ -131,7 +132,7 @@
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Jump:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to jump your piece there over the walls.</li>
           <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
-          <li><strong>Flag Bomb Rooms:</strong> Right-click any sealed <strong class="c-cyan">?</strong> room to place a red 3D bomb flag so you can't click into it by mistake.</li>
+          <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>F</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to place a red 3D bomb flag so you can't jump into it by mistake.</li>
         </ul>
         <div class="modal-actions">
           <button id="btn-play" class="btn btn-primary btn-lg">Start Navigating</button>

@@ -365,17 +365,17 @@ function refreshHover() {
     status = 'flagged';
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status flagged';
-    hoverStatusEl.textContent = '⚑ Flagged Bomb • Right-Click to Unflag';
+    hoverStatusEl.textContent = '⚑ Flagged Bomb • Right-Click / F to Unflag';
   } else if (isGoal && isFront) {
     status = 'goal';
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status goal';
-    hoverStatusEl.textContent = '★ Golden Exit — Click to Move & Escape!';
+    hoverStatusEl.textContent = 'EXIT — Click to Jump & Escape!';
   } else if (isFront) {
     status = 'frontier';
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status';
-    hoverStatusEl.textContent = 'Sealed Room (?) — Left-Click to Move & Open • Right-Click to Flag';
+    hoverStatusEl.textContent = 'Sealed Room (?) — Left-Click to Jump • Right-Click / F to Flag';
   } else {
     status = 'visited';
     viewport.classList.add('can-click');
@@ -508,7 +508,12 @@ window.addEventListener('keydown', (e) => {
 
   keysHeld.add(code);
 
-  if (code === 'KeyC') {
+  if (code === 'KeyF') {
+    if (!gameOver && !won) {
+      const targetKey = scene3d.pickHexAtClientPos(lastClientX, lastClientY);
+      if (targetKey) toggleFlag(targetKey);
+    }
+  } else if (code === 'KeyC') {
     scene3d.resetCamera({ instant: false });
   } else if (code === 'KeyR') {
     startNewGame(diffSelect.value);
