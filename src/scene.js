@@ -8,11 +8,13 @@ import {
   edgeKey,
 } from './hex.js';
 
-export const WALL_HEIGHT = 2.45;
-export const LID_HEIGHT = 2.15;
-export const DOOR_WIDTH = 2.25;
-export const DOOR_HEIGHT = 1.98;
-export const WALL_THICKNESS = 0.28;
+export const WALL_HEIGHT = 2.4;
+export const LID_HEIGHT = 2.02;
+export const DOOR_WIDTH = 1.96;
+export const DOOR_HEIGHT = 1.9;
+export const WALL_THICKNESS = 0.26;
+export const POST_RADIUS = 0.21;
+export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
 
 const CLUE_COLORS = {
   0: '#22d3ee',
@@ -24,6 +26,74 @@ const CLUE_COLORS = {
   6: '#f43f5e',
 };
 
+/**
+ * Exact pointy-top hexagon mesh in XZ plane with upward (+Y) normals and centered [0..1] UVs.
+ * Never uses a square bounding quad, so neighboring rooms never suffer depth/alpha conflicts.
+ */
+function createHexDiskGeometry(radius) {
+  const positions = [0, 0, 0];
+  const normals = [0, 1, 0];
+  const uvs = [0.5, 0.5];
+
+  const corners = hexCorners(0, 0, radius);
+  for (const c of corners) {
+    positions.push(c.x, 0, c.z);
+    normals.push(0, 1, 0);
+    uvs.push(0.5 + c.x / (2 * radius), 0.5 - c.z / (2 * radius));
+  }
+
+  const indices = [];
+  for (let i = 0; i < 6; i++) {
+    const cur = i + 1;
+    const next = ((i + 1) % 6) + 1;
+    // Counter-clockwise when viewed from +Y -> +Y upward normal
+    indices.push(0, next, cur);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Crisp 3D flat hexagonal border ring in XZ plane (consistent thickness from all camera angles).
+ */
+function createHexRingGeometry(innerR, outerR) {
+  const inner = hexCorners(0, 0, innerR);
+  const outer = hexCorners(0, 0, outerR);
+  const positions = [];
+  const normals = [];
+  const indices = [];
+
+  for (let i = 0; i < 6; i++) {
+    positions.push(inner[i].x, 0, inner[i].z);
+    normals.push(0, 1, 0);
+  }
+  for (let i = 0; i < 6; i++) {
+    positions.push(outer[i].x, 0, outer[i].z);
+    normals.push(0, 1, 0);
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const ni = (i + 1) % 6;
+    const i0 = i;
+    const i1 = ni;
+    const o0 = i + 6;
+    const o1 = ni + 6;
+    indices.push(i0, i1, o1);
+    indices.push(i0, o1, o0);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
 function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -32,12 +102,10 @@ function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
   const ctx = canvas.getContext('2d');
 
   ctx.clearRect(0, 0, size, size);
-
   const cx = size / 2;
   const cy = size / 2;
-  const rad = 236;
+  const rad = 248;
 
-  // Hex background
   ctx.save();
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -52,22 +120,21 @@ function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
   ctx.fill();
   ctx.lineWidth = 14;
   ctx.strokeStyle = accentColor;
-  ctx.shadowColor = accentColor;
-  ctx.shadowBlur = 22;
   ctx.stroke();
   ctx.restore();
 
-  // Main number / icon
-  ctx.save();
-  ctx.fillStyle = accentColor;
-  ctx.shadowColor = accentColor;
-  ctx.shadowBlur = 16;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const mainSize = text.length > 2 ? 108 : 230;
-  ctx.font = `900 ${mainSize}px "Segoe UI", system-ui, sans-serif`;
-  ctx.fillText(text, cx, subtext ? cy - 22 : cy + 6);
-  ctx.restore();
+  if (text) {
+    ctx.save();
+    ctx.fillStyle = accentColor;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 16;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const mainSize = text.length > 2 ? 108 : 235;
+    ctx.font = `900 ${mainSize}px "Segoe UI", system-ui, sans-serif`;
+    ctx.fillText(text, cx, subtext ? cy - 22 : cy + 6);
+    ctx.restore();
+  }
 
   if (subtext) {
     ctx.save();
@@ -75,7 +142,7 @@ function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '800 42px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(subtext, cx, cy + 122);
+    ctx.fillText(subtext, cx, cy + 124);
     ctx.restore();
   }
 
@@ -95,9 +162,8 @@ function makeLidTexture(mode) {
   ctx.clearRect(0, 0, size, size);
   const cx = size / 2;
   const cy = size / 2;
-  const rad = 244;
+  const rad = 252;
 
-  // Clip to hexagon
   ctx.save();
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -109,30 +175,23 @@ function makeLidTexture(mode) {
   }
   ctx.closePath();
 
-  const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, rad);
+  const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, rad);
   if (mode === 'frontier') {
-    grad.addColorStop(0, '#23344f');
-    grad.addColorStop(1, '#152035');
+    grad.addColorStop(0, '#223552');
+    grad.addColorStop(1, '#142036');
   } else if (mode === 'flagged') {
-    grad.addColorStop(0, '#471520');
-    grad.addColorStop(1, '#260b12');
-  } else if (mode === 'hint-safe') {
-    grad.addColorStop(0, '#123e2a');
-    grad.addColorStop(1, '#0b261a');
-  } else if (mode === 'hint-mine') {
-    grad.addColorStop(0, '#4d2310');
-    grad.addColorStop(1, '#2b1208');
+    grad.addColorStop(0, '#4c1622');
+    grad.addColorStop(1, '#260a12');
   } else {
-    grad.addColorStop(0, '#121b2d');
-    grad.addColorStop(1, '#0b111e');
+    grad.addColorStop(0, '#111a2c');
+    grad.addColorStop(1, '#09101d');
   }
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.clip();
 
-  // Hazard stripes on flagged or hint-mine lids
-  if (mode === 'flagged' || mode === 'hint-mine') {
-    ctx.strokeStyle = mode === 'flagged' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(249, 115, 22, 0.25)';
+  if (mode === 'flagged') {
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
     ctx.lineWidth = 22;
     for (let x = -size; x < size * 2; x += 64) {
       ctx.beginPath();
@@ -142,12 +201,12 @@ function makeLidTexture(mode) {
     }
   }
 
-  // Subtle inner hex frame
+  // Subtle recessed inner hex frame
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
     const a = (Math.PI / 3) * i - Math.PI / 6;
-    const x = cx + (rad - 26) * Math.cos(a);
-    const y = cy + (rad - 26) * Math.sin(a);
+    const x = cx + (rad - 24) * Math.cos(a);
+    const y = cy + (rad - 24) * Math.sin(a);
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
@@ -155,37 +214,28 @@ function makeLidTexture(mode) {
   ctx.lineWidth = 8;
   ctx.strokeStyle =
     mode === 'frontier'
-      ? 'rgba(56, 189, 248, 0.45)'
+      ? 'rgba(56, 189, 248, 0.48)'
       : mode === 'flagged'
-      ? 'rgba(239, 68, 68, 0.8)'
-      : mode === 'hint-safe'
-      ? 'rgba(34, 197, 94, 0.9)'
-      : mode === 'hint-mine'
-      ? 'rgba(249, 115, 22, 0.9)'
+      ? 'rgba(239, 68, 68, 0.85)'
       : 'rgba(51, 65, 85, 0.35)';
   ctx.stroke();
 
-  // Center symbol
-  if (mode === 'frontier' || mode === 'hint-safe' || mode === 'hint-mine') {
-    const color =
-      mode === 'hint-safe' ? '#4ade80' : mode === 'hint-mine' ? '#fb923c' : '#7dd3fc';
-    const sym = mode === 'hint-safe' ? '✓' : mode === 'hint-mine' ? '⚠' : '?';
-
+  if (mode === 'frontier') {
     ctx.beginPath();
-    ctx.arc(cx, cy, 78, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 80, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(7, 12, 24, 0.72)';
     ctx.fill();
     ctx.lineWidth = 7;
-    ctx.strokeStyle = color;
-    ctx.shadowColor = color;
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.shadowColor = '#38bdf8';
     ctx.shadowBlur = 16;
     ctx.stroke();
 
-    ctx.fillStyle = color;
-    ctx.font = '800 94px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = '800 96px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(sym, cx, cy + 4);
+    ctx.fillText('?', cx, cy + 4);
   }
 
   ctx.restore();
@@ -196,19 +246,23 @@ function makeLidTexture(mode) {
   return tex;
 }
 
+function vertexKey(x, z) {
+  return `${Math.round(x * 100)},${Math.round(z * 100)}`;
+}
+
 export class HoneycombScene {
   constructor(container) {
     this.container = container;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#060a13');
-    this.scene.fog = new THREE.FogExp2('#060a13', 0.0026);
+    this.scene.fog = new THREE.FogExp2('#060a13', 0.002);
 
     this.camera = new THREE.PerspectiveCamera(
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      260
+      320
     );
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -218,8 +272,8 @@ export class HoneycombScene {
     this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
-    // Overhead studio lighting (Honeycomb Maze broadcast look)
-    const hemi = new THREE.HemisphereLight('#d6ecff', '#131d30', 1.25);
+    // Studio overhead lighting
+    const hemi = new THREE.HemisphereLight('#d8eeff', '#131d30', 1.25);
     this.scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight('#e2f2ff', 1.15);
@@ -249,7 +303,6 @@ export class HoneycombScene {
         )
       );
     }
-    this.floorTextures.set('start', makeHexFloorTexture('START', '0', '#34d399', '#07211a'));
     this.floorTextures.set('goal', makeHexFloorTexture('★', 'EXIT', '#fbbf24', '#261a05'));
     this.floorTextures.set('bomb', makeHexFloorTexture('✹', 'BOMB', '#ef4444', '#2c090e'));
 
@@ -258,46 +311,46 @@ export class HoneycombScene {
       hidden: makeLidTexture('hidden'),
       frontier: makeLidTexture('frontier'),
       flagged: makeLidTexture('flagged'),
-      'hint-safe': makeLidTexture('hint-safe'),
-      'hint-mine': makeLidTexture('hint-mine'),
     };
 
     // Shared architectural materials
     this.matWall = new THREE.MeshStandardMaterial({
-      color: '#1b273b',
+      color: '#1a263a',
       roughness: 0.52,
       metalness: 0.42,
     });
     this.matFrame = new THREE.MeshStandardMaterial({
-      color: '#293954',
-      roughness: 0.42,
-      metalness: 0.52,
+      color: '#25354f',
+      roughness: 0.44,
+      metalness: 0.5,
+    });
+    this.matPost = new THREE.MeshStandardMaterial({
+      color: '#223149',
+      roughness: 0.45,
+      metalness: 0.5,
     });
     this.matFloor = new THREE.MeshStandardMaterial({
       color: '#0e1624',
       roughness: 0.72,
       metalness: 0.25,
     });
-    this.matStudioBase = new THREE.MeshStandardMaterial({
-      color: '#070c16',
-      roughness: 0.9,
-      metalness: 0.15,
-    });
 
     this.boardGroup = new THREE.Group();
     this.scene.add(this.boardGroup);
 
-    // Orbit / overhead camera parameters
+    // Camera parameters
     this.camTarget = new THREE.Vector3(0, 0, 0);
     this.camTargetDesired = new THREE.Vector3(0, 0, 0);
     this.camAzimuth = 0;
-    this.camPolar = 0.72; // ~41 deg angled third-person overhead view
-    this.camDistance = 46;
-    this.camDistanceDesired = 46;
-    this.defaultCamDistance = 46;
+    this.camPolar = 0.68;
+    this.camDistance = 72;
+    this.camDistanceDesired = 72;
+    this.defaultCamDistance = 72;
 
     this.rooms = new Map();
     this.doors = new Map();
+    this.outerEdges = [];
+    this.cornerPosts = new Map();
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.shakeTime = 0;
@@ -305,10 +358,9 @@ export class HoneycombScene {
 
     this.hoveredKey = null;
     this.hoverRing = null;
-    this.pathLine = null;
     this.character = this._createCharacterPiece();
     this.characterPos = new THREE.Vector3(0, 0, 0);
-    this.characterYaw = -Math.PI / 2;
+    this.characterYaw = Math.PI / 2;
 
     this.raycaster = new THREE.Raycaster();
     this._ndc = new THREE.Vector2();
@@ -320,23 +372,22 @@ export class HoneycombScene {
   _createCharacterPiece() {
     const group = new THREE.Group();
 
-    // Glowing floor halo under the piece
     const haloGeo = new THREE.RingGeometry(0.68, 0.96, 24);
     haloGeo.rotateX(-Math.PI / 2);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: '#22d3ee',
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
+    const halo = new THREE.Mesh(
+      haloGeo,
+      new THREE.MeshBasicMaterial({
+        color: '#22d3ee',
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      })
+    );
     halo.position.y = 0.08;
     group.add(halo);
 
-    // Sleek sculpted runner/explorer figure (highly visible from above!)
     const bodyGroup = new THREE.Group();
 
-    // Pedestal / boots base
     const baseMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.42, 0.56, 0.34, 12),
       new THREE.MeshStandardMaterial({
@@ -350,7 +401,6 @@ export class HoneycombScene {
     baseMesh.position.y = 0.22;
     bodyGroup.add(baseMesh);
 
-    // Armored torso (tapered cyber-cloak)
     const torsoMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.5, 1.15, 10),
       new THREE.MeshStandardMaterial({
@@ -364,7 +414,6 @@ export class HoneycombScene {
     torsoMesh.position.y = 0.96;
     bodyGroup.add(torsoMesh);
 
-    // Glowing chest/shoulder collar
     const collarMesh = new THREE.Mesh(
       new THREE.TorusGeometry(0.35, 0.08, 10, 20),
       new THREE.MeshBasicMaterial({ color: '#22d3ee' })
@@ -373,7 +422,6 @@ export class HoneycombScene {
     collarMesh.position.y = 1.48;
     bodyGroup.add(collarMesh);
 
-    // Head / helmet
     const headMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.36, 18, 14),
       new THREE.MeshStandardMaterial({
@@ -387,7 +435,6 @@ export class HoneycombScene {
     headMesh.position.y = 1.88;
     bodyGroup.add(headMesh);
 
-    // Forward-facing glowing visor (faces local +Z)
     const visorMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.16, 0.22),
       new THREE.MeshBasicMaterial({ color: '#00f5ff' })
@@ -395,7 +442,6 @@ export class HoneycombScene {
     visorMesh.position.set(0, 1.9, 0.25);
     bodyGroup.add(visorMesh);
 
-    // Overhead diamond beacon (so you never lose track of your character on 127-room boards!)
     const beaconMesh = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.24, 0),
       new THREE.MeshBasicMaterial({ color: '#67e8f9' })
@@ -422,11 +468,12 @@ export class HoneycombScene {
     }
     this.rooms.clear();
     this.doors.clear();
+    this.outerEdges = [];
+    this.cornerPosts.clear();
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.hoveredKey = null;
     this.hoverRing = null;
-    this.pathLine = null;
     this.fxLight.intensity = 0;
   }
 
@@ -434,95 +481,99 @@ export class HoneycombScene {
     this.clearBoard();
     this.board = board;
 
-    // Auto-fit overhead camera distance so the full honeycomb (Start -> Exit) fits cleanly at any aspect ratio
     this.defaultCamDistance = this._computeFitDistance(board.radius);
     this.resetCamera({ instant: true });
 
-    // Subtle studio platform ring beneath the honeycomb
-    const platformRad = HEX_RADIUS_WORLD * (board.radius * 1.92 + 2.1);
-    const platform = new THREE.Mesh(
-      new THREE.CylinderGeometry(platformRad, platformRad * 1.04, 0.4, 6),
-      this.matStudioBase
-    );
-    platform.position.y = -0.22;
-    this.boardGroup.add(platform);
+    // Clean hexagonal geometries (strictly inset inside walls -> zero neighbor conflicts!)
+    const floorGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.99);
+    const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.91);
+    const badgeGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.78);
+    const pickGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.96);
+    const startGlowRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.74, HEX_RADIUS_WORLD * 0.88);
+    const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.91);
 
-    // Shared hex geometries
-    const hexShape = new THREE.Shape();
-    const localCorners = hexCorners(0, 0, HEX_RADIUS_WORLD);
-    localCorners.forEach((c, idx) => {
-      if (idx === 0) hexShape.moveTo(c.x, -c.z);
-      else hexShape.lineTo(c.x, -c.z);
-    });
-    hexShape.closePath();
-
-    const floorGeo = new THREE.ShapeGeometry(hexShape);
-    floorGeo.rotateX(-Math.PI / 2);
-
-    // Lid hex geometry with exact UVs [0..1] for canvas texture
-    const lidGeo = new THREE.PlaneGeometry(HEX_RADIUS_WORLD * 1.96, HEX_RADIUS_WORLD * 1.96);
-    lidGeo.rotateX(-Math.PI / 2);
-
-    const badgeGeo = new THREE.PlaneGeometry(HEX_RADIUS_WORLD * 1.66, HEX_RADIUS_WORLD * 1.66);
-    badgeGeo.rotateX(-Math.PI / 2);
-
-    // Glowing top LED honeycomb rim around every room (the iconic Honeycomb Maze look!)
-    const rimPts = localCorners.map((c) => new THREE.Vector3(c.x * 0.97, 0, c.z * 0.97));
-    rimPts.push(rimPts[0].clone());
-    const rimGeo = new THREE.BufferGeometry().setFromPoints(rimPts);
-
-    const sideWidth = HEX_RADIUS_WORLD;
-    const outerWallGeo = new THREE.BoxGeometry(sideWidth + 0.08, WALL_HEIGHT, WALL_THICKNESS);
-    const pillarWidth = (sideWidth - DOOR_WIDTH) / 2 + 0.04;
+    // Architectural wall & uniform door geometries
+    const outerWallGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
+    const pillarWidth = (EDGE_SPAN - DOOR_WIDTH) / 2;
     const pillarGeo = new THREE.BoxGeometry(pillarWidth, WALL_HEIGHT, WALL_THICKNESS);
     const lintelHeight = WALL_HEIGHT - DOOR_HEIGHT;
-    const lintelGeo = new THREE.BoxGeometry(DOOR_WIDTH + 0.04, lintelHeight, WALL_THICKNESS);
-    const doorLeafWidth = DOOR_WIDTH / 2 + 0.01;
-    const doorLeafGeo = new THREE.BoxGeometry(doorLeafWidth, DOOR_HEIGHT - 0.04, 0.14);
-    const topLedStripGeo = new THREE.BoxGeometry(sideWidth + 0.04, 0.09, WALL_THICKNESS + 0.05);
+    const lintelGeo = new THREE.BoxGeometry(DOOR_WIDTH, lintelHeight, WALL_THICKNESS);
+    const doorSlabGeo = new THREE.BoxGeometry(DOOR_WIDTH - 0.04, DOOR_HEIGHT - 0.04, 0.14);
+    const doorSeamGeo = new THREE.BoxGeometry(0.06, DOOR_HEIGHT - 0.08, 0.16);
 
-    // Flag beacon shared geometries
+    // 100% uniform LED top rim bar & uniform door highlight bars (exact same height & size everywhere!)
+    const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
+    const doorLintelStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.09, WALL_THICKNESS + 0.06);
+    const doorFloorStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.06, WALL_THICKNESS + 0.08);
+    const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
+    const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
+
+    // 3D Red Flag beacon shared geometries
     const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.85, 8);
     const pennantGeo = new THREE.ConeGeometry(0.55, 1.05, 3);
     pennantGeo.rotateZ(-Math.PI / 2);
 
-    // 1. Build rooms
+    // 1. Build deduplicated corner posts across all hex vertices (zero overlapping wall joints!)
+    for (const cell of board.cells.values()) {
+      const { x, z } = hexToWorld(cell.q, cell.r);
+      const corners = hexCorners(x, z, HEX_RADIUS_WORLD);
+      for (const c of corners) {
+        const vKey = vertexKey(c.x, c.z);
+        if (!this.cornerPosts.has(vKey)) {
+          const post = new THREE.Mesh(postGeo, this.matPost);
+          post.position.set(c.x, WALL_HEIGHT / 2, c.z);
+          this.boardGroup.add(post);
+
+          const capMat = new THREE.MeshBasicMaterial({ color: '#1b3556' });
+          const cap = new THREE.Mesh(postCapGeo, capMat);
+          cap.position.set(c.x, WALL_HEIGHT + 0.045, c.z);
+          this.boardGroup.add(cap);
+
+          this.cornerPosts.set(vKey, { capMat, touchingCells: new Set([cell.key]) });
+        } else {
+          this.cornerPosts.get(vKey).touchingCells.add(cell.key);
+        }
+      }
+    }
+
+    // 2. Build rooms
     for (const cell of board.cells.values()) {
       const { x, z } = hexToWorld(cell.q, cell.r);
       const roomGroup = new THREE.Group();
       roomGroup.position.set(x, 0, z);
 
-      // Floor
       const floorMesh = new THREE.Mesh(floorGeo, this.matFloor);
       roomGroup.add(floorMesh);
 
-      // Glowing floor badge (clue number / START / EXIT / BOMB)
+      // Emerald inner floor glow outline specifically for the Start chamber (no "START" text!)
+      let startRing = null;
+      if (cell.key === board.startKey) {
+        startRing = new THREE.Mesh(
+          startGlowRingGeo,
+          new THREE.MeshBasicMaterial({ color: '#34d399' })
+        );
+        startRing.position.y = 0.045;
+        roomGroup.add(startRing);
+      }
+
+      // Floor clue badge (hidden for Start; shown for explored rooms, Goal, and revealed bombs)
       const badgeMat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 0.97,
-        depthWrite: false,
+        transparent: false,
       });
       const badgeMesh = new THREE.Mesh(badgeGeo, badgeMat);
-      badgeMesh.position.y = 0.04;
+      badgeMesh.position.y = 0.035;
       badgeMesh.visible = false;
       roomGroup.add(badgeMesh);
 
-      // Top glowing LED perimeter rim (open-top honeycomb edge)
-      const rimMat = new THREE.LineBasicMaterial({ color: '#22d3ee' });
-      const topRim = new THREE.Line(rimGeo, rimMat);
-      topRim.position.y = WALL_HEIGHT + 0.055;
-      roomGroup.add(topRim);
-
-      // Unvisited vault lid (sits just below wall top so unvisited rooms are visually sealed from above)
+      // Exact hexagonal vault lid (no square overhang -> zero adjacent wall/room conflicts!)
       const lidMat = new THREE.MeshBasicMaterial({
         map: this.lidTextures.hidden,
-        transparent: true,
       });
       const lidMesh = new THREE.Mesh(lidGeo, lidMat);
       lidMesh.position.y = LID_HEIGHT;
       roomGroup.add(lidMesh);
 
-      // 3D Red Flag Beacon (rises above flagged hexes!)
+      // 3D Red Flag Beacon
       const flagGroup = new THREE.Group();
       flagGroup.position.y = LID_HEIGHT;
       flagGroup.visible = false;
@@ -554,7 +605,7 @@ export class HoneycombScene {
       flagGroup.add(flagRing);
       roomGroup.add(flagGroup);
 
-      // 3D Bomb Orb (shown on detonation / reveal)
+      // 3D Bomb Orb
       const bombGroup = new THREE.Group();
       bombGroup.position.y = 1.2;
       bombGroup.visible = false;
@@ -571,7 +622,7 @@ export class HoneycombScene {
       bombGroup.add(bombCore);
       roomGroup.add(bombGroup);
 
-      // Golden Exit beacon column (always visible so player knows their goal across the honeycomb!)
+      // Golden Exit beacon column
       let goalBeacon = null;
       if (cell.key === board.goalKey) {
         const beaconMat = new THREE.MeshBasicMaterial({
@@ -582,16 +633,16 @@ export class HoneycombScene {
           depthWrite: false,
         });
         goalBeacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.15, 1.45, 5.4, 6, 1, true),
+          new THREE.CylinderGeometry(1.15, 1.45, 5.2, 6, 1, true),
           beaconMat
         );
-        goalBeacon.position.y = 2.7;
+        goalBeacon.position.y = 2.6;
         roomGroup.add(goalBeacon);
       }
 
-      // Dedicated invisible hex pick plane (dynamically placed at LID_HEIGHT when sealed or floor when open)
+      // Dedicated invisible hex pick mesh
       const pickMesh = new THREE.Mesh(
-        floorGeo,
+        pickGeo,
         new THREE.MeshBasicMaterial({ visible: false })
       );
       pickMesh.position.y = LID_HEIGHT;
@@ -605,17 +656,17 @@ export class HoneycombScene {
         group: roomGroup,
         badgeMesh,
         badgeMat,
-        rimMat,
         lidMesh,
         lidMat,
         flagGroup,
         bombGroup,
         goalBeacon,
+        startRing,
         pickMesh,
       });
     }
 
-    // 2. Build walls & shared sliding doorway assemblies
+    // 3. Build non-overlapping outer walls & uniform interior doorways
     const builtEdges = new Set();
 
     for (const cell of board.cells.values()) {
@@ -637,14 +688,13 @@ export class HoneycombScene {
           wall.position.y = WALL_HEIGHT / 2;
           wallGroup.add(wall);
 
-          const ledTop = new THREE.Mesh(
-            topLedStripGeo,
-            new THREE.MeshBasicMaterial({ color: '#0ea5e9' })
-          );
-          ledTop.position.y = WALL_HEIGHT + 0.04;
-          wallGroup.add(ledTop);
+          const rimMat = new THREE.MeshBasicMaterial({ color: '#0ea5e9' });
+          const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
+          topRim.position.y = WALL_HEIGHT + 0.045;
+          wallGroup.add(topRim);
 
           this.boardGroup.add(wallGroup);
+          this.outerEdges.push({ cellKey: cell.key, rimMat });
           continue;
         }
 
@@ -656,37 +706,56 @@ export class HoneycombScene {
         doorGroup.position.set(mx, 0, mz);
         doorGroup.rotation.y = wallRotY;
 
+        // Left & right doorway pillars (strictly inside EDGE_SPAN -> zero corner collision)
         const leftPillar = new THREE.Mesh(pillarGeo, this.matFrame);
-        leftPillar.position.set(-(DOOR_WIDTH / 2 + pillarWidth / 2 - 0.02), WALL_HEIGHT / 2, 0);
+        leftPillar.position.set(-(DOOR_WIDTH / 2 + pillarWidth / 2), WALL_HEIGHT / 2, 0);
         doorGroup.add(leftPillar);
 
         const rightPillar = new THREE.Mesh(pillarGeo, this.matFrame);
-        rightPillar.position.set(DOOR_WIDTH / 2 + pillarWidth / 2 - 0.02, WALL_HEIGHT / 2, 0);
+        rightPillar.position.set(DOOR_WIDTH / 2 + pillarWidth / 2, WALL_HEIGHT / 2, 0);
         doorGroup.add(rightPillar);
 
+        // Flush top lintel
         const lintel = new THREE.Mesh(lintelGeo, this.matFrame);
         lintel.position.set(0, DOOR_HEIGHT + lintelHeight / 2, 0);
         doorGroup.add(lintel);
 
-        // Glowing top LED edge along the shared wall
-        const ledMat = new THREE.MeshBasicMaterial({ color: '#1e3a5f' });
-        const topStrip = new THREE.Mesh(topLedStripGeo, ledMat);
-        topStrip.position.y = WALL_HEIGHT + 0.04;
-        doorGroup.add(topStrip);
+        // Uniform top hex wall rim bar (exact same height & thickness as outer walls)
+        const rimMat = new THREE.MeshBasicMaterial({ color: '#1b3556' });
+        const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
+        topRim.position.y = WALL_HEIGHT + 0.045;
+        doorGroup.add(topRim);
 
-        // Sliding double doors
-        const leafMat = new THREE.MeshStandardMaterial({
-          color: '#223149',
-          roughness: 0.42,
-          metalness: 0.62,
-        });
-        const leftLeaf = new THREE.Mesh(doorLeafGeo, leafMat);
-        leftLeaf.position.set(-doorLeafWidth / 2, DOOR_HEIGHT / 2, 0);
-        doorGroup.add(leftLeaf);
+        // Clear, consistent door indicator bars (identical length, height & width on every doorway!)
+        const doorIndicatorMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+        const lintelStrip = new THREE.Mesh(doorLintelStripGeo, doorIndicatorMat);
+        lintelStrip.position.y = DOOR_HEIGHT + 0.045;
+        doorGroup.add(lintelStrip);
 
-        const rightLeaf = new THREE.Mesh(doorLeafGeo, leafMat);
-        rightLeaf.position.set(doorLeafWidth / 2, DOOR_HEIGHT / 2, 0);
-        doorGroup.add(rightLeaf);
+        const floorStrip = new THREE.Mesh(doorFloorStripGeo, doorIndicatorMat);
+        floorStrip.position.y = 0.03;
+        doorGroup.add(floorStrip);
+
+        // Vertically retracting blast door (drops cleanly into floor -> NEVER protrudes into neighbor rooms!)
+        const doorPivot = new THREE.Group();
+        const doorSlab = new THREE.Mesh(
+          doorSlabGeo,
+          new THREE.MeshStandardMaterial({
+            color: '#203048',
+            roughness: 0.42,
+            metalness: 0.58,
+          })
+        );
+        doorSlab.position.y = DOOR_HEIGHT / 2;
+        doorPivot.add(doorSlab);
+
+        const doorSeam = new THREE.Mesh(
+          doorSeamGeo,
+          new THREE.MeshBasicMaterial({ color: '#0c1526' })
+        );
+        doorSeam.position.y = DOOR_HEIGHT / 2;
+        doorPivot.add(doorSeam);
+        doorGroup.add(doorPivot);
 
         this.boardGroup.add(doorGroup);
 
@@ -694,36 +763,24 @@ export class HoneycombScene {
           edgeKey: eKey,
           sideA: cell.key,
           sideB: nKey,
-          leftLeaf,
-          rightLeaf,
-          doorLeafWidth,
-          ledMat,
+          doorPivot,
+          rimMat,
+          doorIndicatorMat,
           isOpen: false,
           openProgress: 0,
         });
       }
     }
 
-    // 3. Hover selection hex ring
-    const hoverRingGeo = new THREE.BufferGeometry().setFromPoints(
-      localCorners.map((c) => new THREE.Vector3(c.x * 0.92, 0, c.z * 0.92)).concat([
-        new THREE.Vector3(localCorners[0].x * 0.92, 0, localCorners[0].z * 0.92),
-      ])
-    );
-    this.hoverRingMat = new THREE.LineBasicMaterial({ color: '#ffffff' });
-    this.hoverRing = new THREE.Line(hoverRingGeo, this.hoverRingMat);
+    // 4. Crisp 3D Hover Highlight Hexagon (highlights ONLY valid reachable hexes — no path line!)
+    this.hoverRingMat = new THREE.MeshBasicMaterial({
+      color: '#22d3ee',
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.hoverRing = new THREE.Mesh(hoverRingGeo, this.hoverRingMat);
     this.hoverRing.visible = false;
     this.boardGroup.add(this.hoverRing);
-
-    // 4. Route preview line
-    this.pathLineMat = new THREE.LineBasicMaterial({
-      color: '#38bdf8',
-      transparent: true,
-      opacity: 0.85,
-    });
-    this.pathLine = new THREE.Line(new THREE.BufferGeometry(), this.pathLineMat);
-    this.pathLine.visible = false;
-    this.boardGroup.add(this.pathLine);
 
     // 5. Add player character piece
     this.boardGroup.add(this.character);
@@ -743,9 +800,10 @@ export class HoneycombScene {
     const tanHalfFov = Math.tan(halfFovRad);
     const boardHalfW = (radius * 2 + 1) * HEX_APOTHEM_WORLD;
     const boardHalfH = (radius * 1.5 + 1) * HEX_RADIUS_WORLD * Math.cos(0.68);
-    const distW = (boardHalfW * 1.18) / (tanHalfFov * aspect);
-    const distH = (boardHalfH * 1.38) / tanHalfFov;
-    return Math.max(38, Math.min(132, Math.max(distW, distH)));
+    // Start comfortably zoomed out so the whole honeycomb has clean breathing room
+    const distW = (boardHalfW * 1.44) / (tanHalfFov * aspect);
+    const distH = (boardHalfH * 1.68) / tanHalfFov;
+    return Math.max(48, Math.min(165, Math.max(distW, distH)));
   }
 
   resetCamera({ instant = false, focusPos = null } = {}) {
@@ -781,19 +839,15 @@ export class HoneycombScene {
     this.camTargetDesired.x -= (rightX * screenDx - fwdX * screenDy) * panScale;
     this.camTargetDesired.z -= (rightZ * screenDx - fwdZ * screenDy) * panScale;
 
-    // Clamp pan within board bounds
     const maxPan = this.board ? HEX_RADIUS_WORLD * (this.board.radius * 1.8) : 40;
     this.camTargetDesired.x = Math.max(-maxPan, Math.min(maxPan, this.camTargetDesired.x));
     this.camTargetDesired.z = Math.max(-maxPan, Math.min(maxPan, this.camTargetDesired.z));
   }
 
   zoomCamera(delta) {
-    this.camDistanceDesired = Math.max(16, Math.min(145, this.camDistanceDesired + delta));
+    this.camDistanceDesired = Math.max(18, Math.min(180, this.camDistanceDesired + delta));
   }
 
-  /**
-   * Raycast mouse screen coordinates (clientX, clientY) against hex pick meshes.
-   */
   pickHexAtClientPos(clientX, clientY) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
@@ -808,50 +862,46 @@ export class HoneycombScene {
     return null;
   }
 
-  setHoverAndPreview(hoveredKey, previewPath, status) {
+  /**
+   * Highlights ONLY the target room's hexagon (no connecting path line).
+   */
+  setHoverHex(hoveredKey, status) {
     this.hoveredKey = hoveredKey;
 
-    if (!hoveredKey || !this.rooms.has(hoveredKey)) {
-      this.hoverRing.visible = false;
-      this.pathLine.visible = false;
+    if (!hoveredKey || !status || !this.rooms.has(hoveredKey)) {
+      if (this.hoverRing) this.hoverRing.visible = false;
       return;
     }
 
     const room = this.rooms.get(hoveredKey);
     const pos = hexToWorld(room.cell.q, room.cell.r);
-    const y = room.lidMesh.visible ? LID_HEIGHT + 0.14 : 0.14;
+    const y = room.lidMesh.visible ? LID_HEIGHT + 0.05 : 0.08;
     this.hoverRing.position.set(pos.x, y, pos.z);
     this.hoverRing.visible = true;
 
     if (status === 'flagged') this.hoverRingMat.color.set('#ef4444');
     else if (status === 'goal') this.hoverRingMat.color.set('#fbbf24');
-    else if (status === 'frontier') this.hoverRingMat.color.set('#22d3ee');
-    else if (status === 'visited') this.hoverRingMat.color.set('#34d399');
-    else this.hoverRingMat.color.set('#475569');
-
-    if (previewPath && previewPath.length >= 2) {
-      const pts = previewPath.map((k, idx) => {
-        const c = this.board.cells.get(k);
-        const w = hexToWorld(c.q, c.r);
-        const isLastSealed = idx === previewPath.length - 1 && this.rooms.get(k)?.lidMesh.visible;
-        return new THREE.Vector3(w.x, isLastSealed ? 0.55 : 0.45, w.z);
-      });
-      this.pathLine.geometry.dispose();
-      this.pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-      this.pathLineMat.color.set(
-        status === 'goal' ? '#fbbf24' : status === 'frontier' ? '#22d3ee' : '#34d399'
-      );
-      this.pathLine.visible = true;
-    } else {
-      this.pathLine.visible = false;
-    }
+    else if (status === 'frontier') this.hoverRingMat.color.set('#38bdf8');
+    else this.hoverRingMat.color.set('#34d399');
   }
 
-  syncState({ visited, flags, activeHint, gameOver, won, detonatedKey, previewOpenEdge = null }) {
+  _edgeRimColor(cellA, cellB, { visited, flags, detonatedKey }) {
+    const board = this.board;
+    if (detonatedKey && (cellA === detonatedKey || cellB === detonatedKey)) return '#ef4444';
+    if (cellA === board.startKey || cellB === board.startKey) return '#34d399';
+    if (cellA === board.goalKey || cellB === board.goalKey) return '#fbbf24';
+    if (flags.has(cellA) || (cellB && flags.has(cellB))) return '#ef4444';
+    const aVis = visited.has(cellA);
+    const bVis = cellB ? visited.has(cellB) : false;
+    if (aVis && bVis) return '#38bdf8';
+    if (aVis || bVis) return '#22d3ee';
+    return '#183254';
+  }
+
+  syncState({ visited, flags, gameOver, won, detonatedKey, previewOpenEdge = null }) {
     const board = this.board;
     if (!board) return;
 
-    // Determine frontier set (unvisited rooms adjacent to at least one visited room)
     const frontier = new Set();
     for (const vKey of visited) {
       for (const nKey of board.cells.get(vKey).neighbors) {
@@ -859,7 +909,7 @@ export class HoneycombScene {
       }
     }
 
-    // Update rooms
+    // 1. Update rooms
     for (const [key, room] of this.rooms.entries()) {
       const isVisited = visited.has(key);
       const isFrontier = frontier.has(key);
@@ -876,67 +926,59 @@ export class HoneycombScene {
         room.badgeMesh.visible = true;
         room.badgeMat.map = this.floorTextures.get('bomb');
         room.badgeMat.needsUpdate = true;
-        room.rimMat.color.set('#ef4444');
         room.pickMesh.position.y = 0.05;
       } else if (isGoal) {
-        // Golden Exit chamber is always open-topped and visibly glowing as the player's target
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
         room.badgeMesh.visible = true;
         room.badgeMat.map = this.floorTextures.get('goal');
         room.badgeMat.needsUpdate = true;
-        room.rimMat.color.set('#fbbf24');
+        room.pickMesh.position.y = 0.05;
+      } else if (isStart) {
+        // Start room: NO "START" text — highlighted purely by its emerald green light outline!
+        room.lidMesh.visible = false;
+        room.flagGroup.visible = false;
+        room.bombGroup.visible = false;
+        room.badgeMesh.visible = false;
+        if (room.startRing) room.startRing.visible = true;
         room.pickMesh.position.y = 0.05;
       } else if (isVisited) {
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
         room.badgeMesh.visible = true;
-        if (isStart) {
-          room.badgeMat.map = this.floorTextures.get('start');
-          room.rimMat.color.set('#34d399');
-        } else {
-          const clue = board.clues.get(key);
-          room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
-          room.rimMat.color.set(CLUE_COLORS[clue] || '#22d3ee');
-        }
+        const clue = board.clues.get(key);
+        room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
         room.badgeMat.needsUpdate = true;
         room.pickMesh.position.y = 0.05;
       } else {
-        // Unvisited sealed room
         room.lidMesh.visible = true;
         room.badgeMesh.visible = false;
         room.bombGroup.visible = false;
         room.flagGroup.visible = isFlagged;
         room.pickMesh.position.y = LID_HEIGHT;
 
-        let lidTex = this.lidTextures.hidden;
-        let rimColor = '#1e3a5f';
-
-        if (isFlagged) {
-          lidTex = this.lidTextures.flagged;
-          rimColor = '#ef4444';
-        } else if (activeHint && activeHint.cell === key) {
-          lidTex =
-            activeHint.type === 'safe'
-              ? this.lidTextures['hint-safe']
-              : this.lidTextures['hint-mine'];
-          rimColor = activeHint.type === 'safe' ? '#22c55e' : '#f97316';
-        } else if (isFrontier) {
-          lidTex = this.lidTextures.frontier;
-          rimColor = '#38bdf8';
-        }
+        const lidTex = isFlagged
+          ? this.lidTextures.flagged
+          : isFrontier
+          ? this.lidTextures.frontier
+          : this.lidTextures.hidden;
 
         if (room.lidMat.map !== lidTex) {
           room.lidMat.map = lidTex;
           room.lidMat.needsUpdate = true;
         }
-        room.rimMat.color.set(rimColor);
       }
     }
 
-    // Update doors & glowing honeycomb wall tops
+    // 2. Update outer boundary wall rims
+    for (const edge of this.outerEdges) {
+      const col = this._edgeRimColor(edge.cellKey, null, { visited, flags, detonatedKey });
+      edge.rimMat.color.set(col === '#183254' ? '#1c4169' : col);
+    }
+
+    // 3. Update interior doorway rims & consistent door indicator bars
     for (const door of this.doors.values()) {
       const aVis = visited.has(door.sideA);
       const bVis = visited.has(door.sideB);
@@ -946,19 +988,40 @@ export class HoneycombScene {
       door.isOpen =
         (aVis && bVis) || aDet || bDet || (previewOpenEdge && door.edgeKey === previewOpenEdge);
 
+      const rimColor = this._edgeRimColor(door.sideA, door.sideB, {
+        visited,
+        flags,
+        detonatedKey,
+      });
+      door.rimMat.color.set(rimColor);
+
+      // Consistent doorway indicator color (clearly shows open vs sealed vs flagged vs Exit doors)
       if (aDet || bDet) {
-        door.ledMat.color.set('#ef4444');
+        door.doorIndicatorMat.color.set('#ef4444');
       } else if (door.sideA === board.goalKey || door.sideB === board.goalKey) {
-        door.ledMat.color.set('#fbbf24');
+        door.doorIndicatorMat.color.set('#fbbf24');
       } else if (flags.has(door.sideA) || flags.has(door.sideB)) {
-        door.ledMat.color.set('#ef4444');
+        door.doorIndicatorMat.color.set('#ef4444');
       } else if (door.isOpen) {
-        door.ledMat.color.set('#22d3ee');
+        door.doorIndicatorMat.color.set('#34d399');
       } else if (aVis || bVis) {
-        door.ledMat.color.set('#38bdf8');
+        door.doorIndicatorMat.color.set('#38bdf8');
       } else {
-        door.ledMat.color.set('#162844');
+        door.doorIndicatorMat.color.set('#142742');
       }
+    }
+
+    // 4. Update corner post caps to seamlessly match adjacent glowing rims
+    for (const post of this.cornerPosts.values()) {
+      let col = '#183254';
+      const cellsArr = [...post.touchingCells];
+      if (cellsArr.includes(detonatedKey)) col = '#ef4444';
+      else if (cellsArr.includes(board.startKey)) col = '#34d399';
+      else if (cellsArr.includes(board.goalKey)) col = '#fbbf24';
+      else if (cellsArr.some((k) => flags.has(k))) col = '#ef4444';
+      else if (cellsArr.some((k) => visited.has(k))) col = '#22d3ee';
+      else if (cellsArr.length < 3) col = '#1c4169';
+      post.capMat.color.set(col);
     }
   }
 
@@ -997,20 +1060,20 @@ export class HoneycombScene {
   }
 
   update(dt, elapsed, isWalking = false) {
-    // Animate sliding doors
-    const slideSpeed = 3.8;
+    // Animate vertically retracting blast doors (zero horizontal protrusion!)
+    const retractSpeed = 4.2;
     for (const door of this.doors.values()) {
       const target = door.isOpen ? 1 : 0;
       if (door.openProgress !== target) {
         if (door.openProgress < target) {
-          door.openProgress = Math.min(1, door.openProgress + dt * slideSpeed);
+          door.openProgress = Math.min(1, door.openProgress + dt * retractSpeed);
         } else {
-          door.openProgress = Math.max(0, door.openProgress - dt * slideSpeed);
+          door.openProgress = Math.max(0, door.openProgress - dt * retractSpeed);
         }
         const eased = 1 - Math.pow(1 - door.openProgress, 3);
-        const offset = door.doorLeafWidth / 2 + eased * (door.doorLeafWidth + 0.14);
-        door.leftLeaf.position.x = -offset;
-        door.rightLeaf.position.x = offset;
+        const remain = Math.max(0.001, 1 - eased);
+        door.doorPivot.scale.y = remain;
+        door.doorPivot.visible = door.openProgress < 0.98;
       }
     }
 
@@ -1026,7 +1089,12 @@ export class HoneycombScene {
       halo.scale.set(haloScale, haloScale, 1);
     }
 
-    // Animate visible bombs, flags & goal beacon
+    // Subtle pulse on hover ring
+    if (this.hoverRing && this.hoverRing.visible) {
+      this.hoverRingMat.opacity = 0.72 + 0.24 * Math.sin(elapsed * 6);
+    }
+
+    // Animate bombs, flags & goal beacon
     for (const room of this.rooms.values()) {
       if (room.bombGroup.visible) {
         room.bombGroup.rotation.y += dt * 1.8;

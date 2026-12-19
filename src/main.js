@@ -1,18 +1,7 @@
-import { hexToWorld, hexDistance, edgeKey, shortestExploredPath } from './hex.js';
-import { generateSolvableBoard, getLogicalHint } from './solver.js';
+import { hexToWorld, edgeKey, shortestExploredPath } from './hex.js';
+import { generateSolvableBoard } from './solver.js';
 import { HoneycombScene } from './scene.js';
-import { HexMinimap } from './minimap.js';
 import { SoundFX } from './audio.js';
-
-const CLUE_CSS_COLORS = {
-  0: '#22d3ee',
-  1: '#38bdf8',
-  2: '#34d399',
-  3: '#f87171',
-  4: '#a78bfa',
-  5: '#fb923c',
-  6: '#f43f5e',
-};
 
 // DOM references
 const viewport = document.getElementById('viewport');
@@ -20,9 +9,7 @@ const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
 const btnFlagMode = document.getElementById('btn-flag-mode');
-const btnHint = document.getElementById('btn-hint');
 const btnRecenter = document.getElementById('btn-recenter');
-const btnMapMode = document.getElementById('btn-map-mode');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
 const btnCloseControls = document.getElementById('btn-close-controls');
@@ -34,15 +21,7 @@ const btnInspect = document.getElementById('btn-inspect');
 const btnInspectRetry = document.getElementById('btn-inspect-retry');
 const btnInspectNew = document.getElementById('btn-inspect-new');
 
-const hudRight = document.getElementById('hud-right');
-const minimapCanvas = document.getElementById('minimap-canvas');
-const exitBearingEl = document.getElementById('exit-bearing');
-const statExplored = document.getElementById('stat-explored');
-const statFlags = document.getElementById('stat-flags');
 const statTime = document.getElementById('stat-time');
-const roomClueBadge = document.getElementById('room-clue-badge');
-const roomTitle = document.getElementById('room-title');
-const roomSub = document.getElementById('room-sub');
 const hoverStatusEl = document.getElementById('hover-status');
 const toastEl = document.getElementById('toast');
 
@@ -63,28 +42,24 @@ const sfx = new SoundFX();
 let board = null;
 let visited = new Set();
 let flags = new Set();
-let activeHint = null;
 let gameOver = false;
 let won = false;
 let detonatedKey = null;
 let startedAt = 0;
 let finishedElapsedSec = 0;
-let hintsUsed = 0;
 let flagMode = false;
-let showMap = false;
 let controlsExpanded = false;
 let startedModalOpen = true;
 
-// Character piece state (walks smoothly from room to room!)
+// Character piece state
 const piecePos = { x: 0, z: 0 };
-let pieceYaw = Math.PI / 2; // facing East (+X) toward Exit
+let pieceYaw = Math.PI / 2;
 let currentRoomKey = null;
-let moveQueue = []; // array of hex keys remaining in current walk
-let moveSegment = null; // { fromKey, toKey, fromPos, toPos, progress, entersUnvisited }
+let moveQueue = [];
+let moveSegment = null;
 let previewOpenEdge = null;
 
 // Mouse / camera state
-let hoveredKey = null;
 let pointerDown = false;
 let pointerButton = 0;
 let pointerStartX = 0;
@@ -97,12 +72,7 @@ let lastClientY = 0;
 const keysHeld = new Set();
 let toastTimer = null;
 
-const minimap = new HexMinimap(minimapCanvas, (cellKey) => {
-  if (!board || gameOver || won) return;
-  toggleFlag(cellKey);
-});
-
-function showToast(message, variant = '', durationMs = 3400) {
+function showToast(message, variant = '', durationMs = 3000) {
   toastEl.textContent = message;
   toastEl.className = `toast ${variant}`;
   if (toastTimer) clearTimeout(toastTimer);
@@ -130,17 +100,14 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
 
   visited = new Set();
   flags = new Set();
-  activeHint = null;
   gameOver = false;
   won = false;
   detonatedKey = null;
-  hintsUsed = 0;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
   previewOpenEdge = null;
-  hoveredKey = null;
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
@@ -157,8 +124,8 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
 
   overlayEnd.classList.add('hidden');
   inspectBar.classList.add('hidden');
+  statTime.textContent = '00:00';
   syncAllVisuals();
-  updateHUD();
 }
 
 function revealSafeRoom(cellKey, { silent = false } = {}) {
@@ -186,15 +153,11 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
     }
   }
 
-  if (activeHint && visited.has(activeHint.cell)) {
-    activeHint = null;
-  }
-
   if (!silent && newlyRevealed.length > 0) {
     sfx.playDoorOpen();
     newlyRevealed.forEach((_, idx) => sfx.playSafeReveal(idx));
     if (newlyRevealed.length > 1) {
-      showToast(`Clear chamber! ${newlyRevealed.length} connected safe rooms unlocked.`, 'safe', 2400);
+      showToast(`Clear chamber! ${newlyRevealed.length} connected safe rooms unlocked.`, 'safe', 2200);
     }
   }
 
@@ -203,8 +166,6 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
 
 function handleRoomClick(cellKey) {
   if (!board || gameOver || won || startedModalOpen || !cellKey) return;
-
-  // If currently entering a sealed unvisited door, wait a fraction of a second for reveal
   if (moveSegment && moveSegment.entersUnvisited) return;
 
   if (flagMode) {
@@ -217,15 +178,12 @@ function handleRoomClick(cellKey) {
   const isVis = visited.has(cellKey);
   const isFront = isFrontierCell(cellKey);
 
-  if (!isVis && !isFront) {
-    sfx.playBlocked();
-    showToast('Move to rooms connected by a door to your explored area first.', 'warn', 2400);
-    return;
-  }
+  // Ignore clicks on unrevealed deep rooms that cannot be entered yet
+  if (!isVis && !isFront) return;
 
   if (flags.has(cellKey)) {
     sfx.playBlocked();
-    showToast('Room is locked with a Bomb Flag! Right-click to unflag first.', 'warn', 2600);
+    showToast('Room is locked with a Bomb Flag! Right-click to unflag first.', 'warn', 2400);
     return;
   }
 
@@ -233,7 +191,6 @@ function handleRoomClick(cellKey) {
     return;
   }
 
-  // Compute shortest safe room-to-room path from current room (or current walk target)
   const originKey = moveSegment ? moveSegment.toKey : currentRoomKey;
   const path = shortestExploredPath(board.cells, visited, originKey, cellKey);
   if (!path || path.length < 1) {
@@ -241,7 +198,6 @@ function handleRoomClick(cellKey) {
     return;
   }
 
-  // Queue the steps after originKey
   moveQueue = path.slice(1);
   if (!moveSegment && moveQueue.length > 0) {
     beginNextMoveStep();
@@ -263,7 +219,6 @@ function beginNextMoveStep() {
   const toPos = hexToWorld(toCell.q, toCell.r);
   const entersUnvisited = !visited.has(nextKey);
 
-  // If stepping through a sealed door into an unvisited room, slide that door open as we walk!
   if (entersUnvisited) {
     previewOpenEdge = edgeKey(currentRoomKey, nextKey);
     sfx.playDoorOpen();
@@ -292,34 +247,27 @@ function completeMoveStep(seg) {
 
   if (seg.entersUnvisited) {
     if (board.mines.has(currentRoomKey)) {
-      // Bomb detonated!
       moveQueue = [];
       gameOver = true;
       detonatedKey = currentRoomKey;
       finishedElapsedSec = (performance.now() - startedAt) / 1000;
-      activeHint = null;
       sfx.playExplosion();
       scene3d.triggerExplosion(currentRoomKey);
       syncAllVisuals();
-      updateHUD();
       setTimeout(() => {
         if (gameOver) showEndModal(false);
       }, 950);
       return;
     }
 
-    // Safe chamber entered!
     revealSafeRoom(currentRoomKey);
     syncAllVisuals();
-    updateHUD();
 
     if (currentRoomKey === board.goalKey) {
       moveQueue = [];
       triggerVictory();
       return;
     }
-  } else {
-    updateHUD();
   }
 
   if (moveQueue.length > 0) {
@@ -332,15 +280,8 @@ function completeMoveStep(seg) {
 function toggleFlag(cellKey) {
   if (!board || gameOver || won) return;
   if (visited.has(cellKey)) return;
-  if (cellKey === board.goalKey) {
-    showToast('The golden Exit chamber is always safe!', 'safe', 2200);
-    return;
-  }
-
-  if (!isFrontierCell(cellKey)) {
-    showToast('You can only flag sealed ? rooms next to your explored area.', 'warn', 2200);
-    return;
-  }
+  if (cellKey === board.goalKey) return;
+  if (!isFrontierCell(cellKey)) return;
 
   if (flags.has(cellKey)) {
     flags.delete(cellKey);
@@ -348,13 +289,9 @@ function toggleFlag(cellKey) {
   } else {
     flags.add(cellKey);
     sfx.playFlag(true);
-    if (activeHint && activeHint.type === 'mine' && activeHint.cell === cellKey) {
-      activeHint = null;
-    }
   }
 
   syncAllVisuals();
-  updateHUD();
   refreshHover();
 }
 
@@ -371,34 +308,12 @@ function setControlsExpanded(next) {
   btnToggleControls.textContent = controlsExpanded ? 'Keybinds & Help ▾' : 'Keybinds & Help ▴';
 }
 
-function setShowMap(next) {
-  showMap = next;
-  hudRight.classList.toggle('hidden-map', !showMap);
-  btnMapMode.textContent = showMap ? 'Hide Map' : '2D Map';
-}
-
-function triggerHint() {
-  if (!board || gameOver || won) return;
-  const hint = getLogicalHint(board.cells, board.clues, visited, flags, board.goalKey);
-  if (!hint) {
-    showToast('Click an adjacent ? room to uncover new clues.', '', 2400);
-    return;
-  }
-  hintsUsed++;
-  activeHint = hint;
-  sfx.playHint();
-  syncAllVisuals();
-  showToast(`HINT: ${hint.message}`, hint.type === 'safe' ? 'safe' : 'warn', 5500);
-}
-
 function triggerVictory() {
   if (won || gameOver) return;
   won = true;
   finishedElapsedSec = (performance.now() - startedAt) / 1000;
-  activeHint = null;
   sfx.playVictory();
   syncAllVisuals();
-  updateHUD();
   showEndModal(true);
 }
 
@@ -415,7 +330,7 @@ function showEndModal(isVictory) {
     endBadge.className = 'modal-badge danger';
     endTitle.textContent = 'Bomb Triggered!';
     endDesc.textContent =
-      'Your explorer stepped into a chamber hiding a bomb. Inspect the board to see every bomb and the safe route.';
+      'Your explorer stepped into a chamber hiding a bomb. Inspect the board to see every bomb location.';
   }
 
   endStats.innerHTML = `
@@ -427,10 +342,6 @@ function showEndModal(isVictory) {
       <span class="stat-label">ROOMS CLEARED</span>
       <span class="stat-val">${visited.size} / ${safeTotal}</span>
     </div>
-    <div class="stat-box">
-      <span class="stat-label">HINTS USED</span>
-      <span class="stat-val">${hintsUsed}</span>
-    </div>
   `;
   overlayEnd.classList.remove('hidden');
 }
@@ -439,7 +350,6 @@ function syncAllVisuals() {
   scene3d.syncState({
     visited,
     flags,
-    activeHint,
     gameOver,
     won,
     detonatedKey,
@@ -447,59 +357,17 @@ function syncAllVisuals() {
   });
 }
 
-function updateHUD() {
-  if (!board) return;
-  const safeTotal = board.cells.size - board.mines.size;
-  statExplored.textContent = `${visited.size} / ${safeTotal}`;
-  statFlags.textContent = `${flags.size} / ${board.mines.size}`;
-
-  const curKey = currentRoomKey || board.startKey;
-  const cell = board.cells.get(curKey);
-  if (cell) {
-    const clue = board.clues.get(curKey);
-    const adjFlags = cell.neighbors.filter((n) => flags.has(n)).length;
-    const adjClosed = cell.neighbors.filter((n) => !visited.has(n)).length;
-
-    if (curKey === board.goalKey) {
-      roomClueBadge.textContent = '★';
-      roomClueBadge.style.color = '#fbbf24';
-      roomClueBadge.style.borderColor = '#fbbf24';
-      roomTitle.textContent = 'EXIT CHAMBER';
-      roomSub.textContent = 'Safe destination reached!';
-    } else {
-      const col = CLUE_CSS_COLORS[clue] || '#22d3ee';
-      roomClueBadge.textContent = String(clue);
-      roomClueBadge.style.color = col;
-      roomClueBadge.style.borderColor = col;
-      roomTitle.textContent =
-        curKey === board.startKey ? 'START CHAMBER' : `CHAMBER (${cell.q}, ${cell.r})`;
-      if (clue === 0) {
-        roomSub.textContent = 'Clear — 0 adjacent bombs';
-      } else {
-        roomSub.textContent = `${clue} bomb${clue === 1 ? '' : 's'} nearby • ${adjFlags} flagged • ${adjClosed} closed`;
-      }
-    }
-
-    const goalCell = board.cells.get(board.goalKey);
-    const distRooms = hexDistance(cell.q, cell.r, goalCell.q, goalCell.r);
-    exitBearingEl.textContent =
-      distRooms === 0 ? '★ AT EXIT' : `★ EXIT: ${distRooms} ROOM${distRooms === 1 ? '' : 'S'}`;
-  }
-}
-
 function refreshHover() {
   if (!board || startedModalOpen || gameOver || won || pointerDown) {
-    scene3d.setHoverAndPreview(null, null, null);
+    scene3d.setHoverHex(null, null);
     hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
     return;
   }
 
   const picked = scene3d.pickHexAtClientPos(lastClientX, lastClientY);
-  hoveredKey = picked;
-
   if (!picked) {
-    scene3d.setHoverAndPreview(null, null, null);
+    scene3d.setHoverHex(null, null);
     hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
     return;
@@ -507,11 +375,18 @@ function refreshHover() {
 
   const isVis = visited.has(picked);
   const isFront = isFrontierCell(picked);
+
+  // Do NOT highlight unrevealed rooms the player cannot go to yet!
+  if (!isVis && !isFront) {
+    scene3d.setHoverHex(null, null);
+    hoverStatusEl.classList.add('hidden');
+    viewport.classList.remove('can-click');
+    return;
+  }
+
   const isFlagged = flags.has(picked);
   const isGoal = picked === board.goalKey;
-
-  let status = 'locked';
-  let previewPath = null;
+  let status = 'visited';
 
   if (isFlagged) {
     status = 'flagged';
@@ -520,23 +395,18 @@ function refreshHover() {
     hoverStatusEl.textContent = '⚑ Flagged Bomb • Right-Click to Unflag';
   } else if (isGoal && isFront) {
     status = 'goal';
-    previewPath = shortestExploredPath(board.cells, visited, currentRoomKey, picked);
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status goal';
     hoverStatusEl.textContent = '★ Golden Exit — Click to Move & Escape!';
   } else if (isFront) {
     status = 'frontier';
-    previewPath = shortestExploredPath(board.cells, visited, currentRoomKey, picked);
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status';
     hoverStatusEl.textContent = flagMode
       ? '⚑ Flag Mode Active — Left-Click to Flag Bomb'
       : 'Sealed Room (?) — Left-Click to Move & Open • Right-Click to Flag';
-  } else if (isVis) {
+  } else {
     status = 'visited';
-    if (picked !== currentRoomKey) {
-      previewPath = shortestExploredPath(board.cells, visited, currentRoomKey, picked);
-    }
     viewport.classList.add('can-click');
     const clue = board.clues.get(picked);
     hoverStatusEl.className = 'hover-status safe';
@@ -544,12 +414,9 @@ function refreshHover() {
       picked === currentRoomKey
         ? `Your Explorer is here (${clue} adjacent bomb${clue === 1 ? '' : 's'})`
         : `Safe Chamber (${clue} adjacent bomb${clue === 1 ? '' : 's'}) — Click to Move Here`;
-  } else {
-    viewport.classList.remove('can-click');
-    hoverStatusEl.classList.add('hidden');
   }
 
-  scene3d.setHoverAndPreview(picked, previewPath, status);
+  scene3d.setHoverHex(picked, status);
 }
 
 // --- Event Listeners ---
@@ -562,9 +429,7 @@ btnPlay.addEventListener('click', () => {
 btnNew.addEventListener('click', () => startNewGame(diffSelect.value));
 diffSelect.addEventListener('change', () => startNewGame(diffSelect.value));
 btnFlagMode.addEventListener('click', () => setFlagMode(!flagMode));
-btnHint.addEventListener('click', () => triggerHint());
 btnRecenter.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
-btnMapMode.addEventListener('click', () => setShowMap(!showMap));
 btnToggleControls.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
 btnCloseControls.addEventListener('click', () => setControlsExpanded(false));
 
@@ -580,7 +445,6 @@ btnInspect.addEventListener('click', () => {
   overlayEnd.classList.add('hidden');
   inspectBar.classList.remove('hidden');
   inspectStatus.textContent = won ? 'Inspecting escaped honeycomb' : 'Inspecting detonated honeycomb';
-  setShowMap(true);
 });
 
 btnInspectRetry.addEventListener('click', () => startNewGame(board.difficulty.id, board.seed));
@@ -616,7 +480,6 @@ window.addEventListener('mousemove', (e) => {
     }
 
     if (draggedCamera) {
-      // Right-drag, Middle-drag, or Shift+Left-drag = Pan; Left-drag = Orbit
       if (pointerButton === 1 || pointerButton === 2 || e.shiftKey) {
         scene3d.panCamera(dx, dy);
       } else if (pointerButton === 0) {
@@ -655,12 +518,12 @@ viewport.addEventListener(
   (e) => {
     if (startedModalOpen) return;
     e.preventDefault();
-    scene3d.zoomCamera(Math.sign(e.deltaY) * 3.6);
+    scene3d.zoomCamera(Math.sign(e.deltaY) * 4.2);
   },
   { passive: false }
 );
 
-// Keyboard shortcuts (NO WASD movement controls!)
+// Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const code = e.code;
@@ -678,12 +541,8 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyF') {
     setFlagMode(!flagMode);
     refreshHover();
-  } else if (code === 'KeyH') {
-    triggerHint();
   } else if (code === 'KeyC') {
     scene3d.resetCamera({ instant: false });
-  } else if (code === 'KeyM') {
-    setShowMap(!showMap);
   } else if (code === 'KeyR') {
     startNewGame(diffSelect.value);
   } else if (code === 'KeyK' || e.key === '?') {
@@ -691,9 +550,9 @@ window.addEventListener('keydown', (e) => {
   } else if (code === 'Escape' && controlsExpanded) {
     setControlsExpanded(false);
   } else if (e.key === '+' || e.key === '=') {
-    scene3d.zoomCamera(-4);
+    scene3d.zoomCamera(-4.5);
   } else if (e.key === '-' || e.key === '_') {
-    scene3d.zoomCamera(4);
+    scene3d.zoomCamera(4.5);
   }
 });
 
@@ -713,7 +572,6 @@ function animate(now) {
   prevTime = now;
   const elapsed = now / 1000;
 
-  // Optional keyboard camera orbit (Q/E or Left/Right arrows)
   if (!startedModalOpen) {
     if (keysHeld.has('KeyQ') || keysHeld.has('ArrowLeft')) {
       scene3d.orbitCamera(1.8 * dt, 0);
@@ -723,11 +581,10 @@ function animate(now) {
     }
   }
 
-  // Smooth room-to-room character walking animation
   let isWalking = false;
   if (moveSegment && !gameOver && !won) {
     isWalking = true;
-    const stepSpeed = moveSegment.entersUnvisited ? 3.0 : 4.8; // brisk through open rooms, dramatic step through newly opened door
+    const stepSpeed = moveSegment.entersUnvisited ? 3.0 : 4.8;
     moveSegment.progress += dt * stepSpeed;
 
     const dx = moveSegment.toPos.x - moveSegment.fromPos.x;
@@ -754,21 +611,6 @@ function animate(now) {
   }
 
   scene3d.update(dt, elapsed, isWalking);
-
-  if (board && showMap) {
-    minimap.render({
-      board,
-      visited,
-      flags,
-      playerPos: piecePos,
-      yaw: null,
-      activeHint,
-      gameOver,
-      won,
-      detonatedKey,
-      elapsed,
-    });
-  }
 }
 
 // Boot initial game

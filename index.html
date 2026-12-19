@@ -37,7 +37,7 @@
   <body>
     <div id="viewport"></div>
 
-    <!-- Top-Left HUD: Title, Difficulty, Stats & Current Room Readout -->
+    <!-- Top-Left HUD: Title, Difficulty & Time -->
     <aside id="hud-left" class="hud-panel">
       <div class="brand-row">
         <div class="brand">
@@ -59,52 +59,18 @@
         <button id="btn-new" class="btn btn-primary" title="Generate a fresh solvable maze (R)">New</button>
       </div>
 
-      <div class="stats-grid">
-        <div class="stat-box">
-          <span class="stat-label">EXPLORED</span>
-          <span id="stat-explored" class="stat-val">0 / 0</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">FLAGS / BOMBS</span>
-          <span id="stat-flags" class="stat-val">0 / 0</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">TIME</span>
-          <span id="stat-time" class="stat-val">00:00</span>
-        </div>
-      </div>
-
-      <div id="room-readout" class="room-readout">
-        <div id="room-clue-badge" class="clue-badge">0</div>
-        <div class="room-readout-info">
-          <div id="room-title" class="room-title">START CHAMBER</div>
-          <div id="room-sub" class="room-sub">0 adjacent bombs</div>
-        </div>
+      <div class="time-card">
+        <span class="stat-label">TIME</span>
+        <span id="stat-time" class="time-val">00:00</span>
       </div>
     </aside>
 
-    <!-- Top-Right HUD: Quick Tools & Collapsible 2D Radar -->
-    <aside id="hud-right" class="hud-panel hidden-map">
-      <div class="map-header">
-        <div class="map-title">
-          <span id="exit-bearing" class="bearing-pill">★ EXIT: 8 ROOMS</span>
-        </div>
-        <div class="map-actions">
-          <button id="btn-flag-mode" class="btn btn-icon" title="Toggle Click-to-Flag Mode (F)">⚑ Flag: OFF</button>
-          <button id="btn-hint" class="btn btn-icon" title="Logical Hint (H)">Hint</button>
-          <button id="btn-recenter" class="btn btn-icon" title="Recenter Camera (C)">Reset View</button>
-          <button id="btn-map-mode" class="btn btn-icon" title="Toggle 2D Radar Map (M)">2D Map</button>
-          <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
-        </div>
-      </div>
-      <div id="minimap-wrap" class="minimap-wrap">
-        <canvas id="minimap-canvas"></canvas>
-      </div>
-      <div class="map-legend">
-        <span><i class="dot dot-start"></i>Start</span>
-        <span><i class="dot dot-goal"></i>Exit ★</span>
-        <span><i class="dot dot-flag"></i>Flag</span>
-        <span class="legend-tip">Right-click map to flag</span>
+    <!-- Top-Right HUD: Clean Minimal Controls -->
+    <aside id="hud-right" class="hud-panel">
+      <div class="map-actions">
+        <button id="btn-flag-mode" class="btn btn-icon" title="Toggle Click-to-Flag Mode (F)">⚑ Flag: OFF</button>
+        <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
+        <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
       </div>
     </aside>
 
@@ -131,10 +97,9 @@
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
             <div class="kb-row"><kbd>F</kbd><span>Toggle Click-to-Flag mode (great for trackpads)</span></div>
-            <div class="kb-row"><kbd>H</kbd><span>Show guaranteed logical deduction Hint</span></div>
             <div class="kb-row"><kbd>C</kbd><span>Reset / recenter overhead camera</span></div>
             <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate overhead view left / right</span></div>
-            <div class="kb-row"><kbd>M</kbd><span>Toggle 2D Radar overlay</span></div>
+            <div class="kb-row"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom camera in / out</span></div>
             <div class="kb-row"><kbd>R</kbd><span>Generate a new solvable maze</span></div>
             <div class="kb-row"><kbd>K</kbd> / <kbd>?</kbd><span>Expand or collapse this panel</span></div>
           </div>
@@ -162,7 +127,7 @@
         <div class="modal-badge">⬡ OVERHEAD 3D • GUARANTEED NO-GUESS</div>
         <h2>Hex Sweeper 3D</h2>
         <p class="modal-desc">
-          Guide your explorer from the emerald <strong>Start</strong> chamber to the golden <strong>Exit ★</strong>
+          Guide your explorer from the green-outlined <strong>Start</strong> chamber to the golden <strong>Exit ★</strong>
           by moving room to room through the honeycomb — without stepping into a bomb.
         </p>
         <ul class="rules-list">
