@@ -183,15 +183,15 @@
 
     <!-- Tabbed Race Lobby Modal (Host Race | Join Race | VS AI) -->
     <div id="overlay-race" class="modal-backdrop hidden">
-      <div class="modal-card modal-wide">
+      <div class="modal-card modal-wide modal-has-close">
+        <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close race menu">Close ✕</button>
         <div class="drawer-header">
           <div class="modal-badge">⚔ RACE TO EXIT</div>
-          <button id="btn-close-race" class="btn btn-icon">Close ✕</button>
         </div>
         <h2>Multiplayer &amp; AI Race</h2>
         <p class="modal-desc">
           Both racers play the <strong>exact same maze</strong> with their own fog of war. You’ll see your opponent
-          (<span class="c-coral">coral jacket</span>) jumping live across the honeycomb. First to reach <strong>EXIT</strong> wins!
+          (<span class="c-coral">coral jacket</span>) on a short delay so nobody can copy routes. First to reach <strong>EXIT</strong> wins!
         </p>
 
         <!-- Mode Tabs (hidden while actively hosting so you cannot accidentally join a race) -->

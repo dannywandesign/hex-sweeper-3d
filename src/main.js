@@ -112,6 +112,9 @@ let hopParity = 1;
 let respawning = false;
 let respawnTimer = null;
 
+// Anti-copy visual delay (ms) before showing rival/AI board positions
+const RIVAL_VISUAL_DELAY_MS = 4500;
+
 // Race state (supports both 'online' 2P and 'ai' opponents!)
 let raceMode = false;
 let raceType = null; // 'online' | 'ai'
@@ -120,8 +123,9 @@ let isHostingWaiting = false;
 let selectedAiLevel = 'medium';
 let aiRival = null;
 let aiThinkTimer = null;
+let aiTravelTimer = null;
 let aiRespawnTimer = null;
-let aiPendingTargetKey = null;
+let rivalVisualTimers = [];
 
 let raceLockedCountdown = false;
 let countdownTimer = null;
@@ -155,16 +159,26 @@ const raceSession = new RaceSession({
     } else if (msg.type === 'move' && raceMode && raceType === 'online' && board) {
       rivalRoomsCount = msg.exploredCount ?? rivalRoomsCount;
       updateRaceHUD();
-      enqueueRivalJump(msg.fromKey, msg.toKey);
+      // Delay showing rival's actual hex position so players can't copy their route
+      if (msg.fromKey !== msg.toKey) {
+        scheduleDelayedRivalVisual(() => {
+          enqueueRivalJump(msg.fromKey, msg.toKey);
+        }, RIVAL_VISUAL_DELAY_MS);
+      }
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board) {
       rivalBombsHit++;
-      rivalQueue = [];
-      rivalSegment = null;
-      scene3d.triggerRivalExplosion(msg.cellKey);
-      showToast('Rival hit a bomb and exploded back to START!', 'safe', 2400);
+      scheduleDelayedRivalVisual(() => {
+        rivalQueue = [];
+        rivalSegment = null;
+        scene3d.triggerRivalExplosion(msg.cellKey);
+        showToast('Rival hit a bomb and exploded back to START!', 'safe', 2400);
+      }, RIVAL_VISUAL_DELAY_MS);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
-      resetRivalToStart();
+      scheduleDelayedRivalVisual(() => {
+        resetRivalToStart();
+      }, RIVAL_VISUAL_DELAY_MS);
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
+      snapRivalToCell(board.goalKey);
       finishRace(false, msg.elapsedSec, msg.roomsCleared, msg.bombsHit);
     }
   },
@@ -226,6 +240,29 @@ function updateRaceHUD() {
   raceRivalRoomsEl.textContent = `${rivalRoomsCount}`;
 }
 
+function scheduleDelayedRivalVisual(fn, delayMs = RIVAL_VISUAL_DELAY_MS) {
+  const id = setTimeout(() => {
+    rivalVisualTimers = rivalVisualTimers.filter((t) => t !== id);
+    if (!raceMode || won || gameOver || !board) return;
+    fn();
+  }, delayMs);
+  rivalVisualTimers.push(id);
+  return id;
+}
+
+function snapRivalToCell(cellKey) {
+  if (!board || !board.cells.has(cellKey)) return;
+  const cell = board.cells.get(cellKey);
+  const w = hexToWorld(cell.q, cell.r);
+  rivalRoomKey = cellKey;
+  rivalPos.x = w.x;
+  rivalPos.z = w.z;
+  rivalQueue = [];
+  rivalSegment = null;
+  scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
+  scene3d.setRivalVisible(true);
+}
+
 function clearTimers() {
   if (respawnTimer) {
     clearTimeout(respawnTimer);
@@ -239,13 +276,20 @@ function clearTimers() {
     clearTimeout(aiThinkTimer);
     aiThinkTimer = null;
   }
+  if (aiTravelTimer) {
+    clearTimeout(aiTravelTimer);
+    aiTravelTimer = null;
+  }
   if (aiRespawnTimer) {
     clearTimeout(aiRespawnTimer);
     aiRespawnTimer = null;
   }
+  for (const t of rivalVisualTimers) {
+    clearTimeout(t);
+  }
+  rivalVisualTimers = [];
   respawning = false;
   raceLockedCountdown = false;
-  aiPendingTargetKey = null;
   raceCountdownEl.classList.add('hidden');
 }
 
@@ -388,43 +432,61 @@ function scheduleNextAiMove() {
     const move = aiRival.chooseNextMove();
     if (!move || !move.path || move.path.length < 2) return;
 
-    aiPendingTargetKey = move.targetKey;
-    for (let i = 0; i < move.path.length - 1; i++) {
-      enqueueRivalJump(move.path[i], move.path[i + 1]);
+    const steps = move.path.length - 1;
+    const hopMs = 1000 / (aiRival.level.jumpSpeed || 3.5);
+    const totalTravelMs = Math.max(220, steps * hopMs);
+
+    // Queue the AI's visual jumps on a 4.5s anti-copy delay so players cannot copy its route!
+    for (let i = 0; i < steps; i++) {
+      const fromKey = move.path[i];
+      const toKey = move.path[i + 1];
+      scheduleDelayedRivalVisual(() => {
+        enqueueRivalJump(fromKey, toKey);
+      }, RIVAL_VISUAL_DELAY_MS + Math.round(i * hopMs));
     }
-  }, aiRival.nextThinkDelayMs());
-}
 
-function onAiRivalArrivedAtQueueEnd() {
-  if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
-  const landedKey = aiPendingTargetKey || rivalRoomKey;
-  aiPendingTargetKey = null;
-
-  const outcome = aiRival.applyArrival(landedKey);
-  rivalRoomsCount = aiRival.visited.size;
-  rivalBombsHit = aiRival.bombsHit;
-  updateRaceHUD();
-
-  if (outcome === 'win') {
-    const elapsed = (performance.now() - startedAt) / 1000;
-    finishRace(false, elapsed, aiRival.visited.size, aiRival.bombsHit);
-    return;
-  }
-
-  if (outcome === 'bomb') {
-    scene3d.triggerRivalExplosion(landedKey);
-    showToast(`${rivalDisplayName()} hit a bomb and exploded back to START!`, 'safe', 2300);
-    aiRespawnTimer = setTimeout(() => {
-      aiRespawnTimer = null;
+    // Real-time AI arrival simulation (runs independently of the delayed visual ghost)
+    aiTravelTimer = setTimeout(() => {
+      aiTravelTimer = null;
       if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
-      aiRival.respawnAtStart();
-      resetRivalToStart();
-      scheduleNextAiMove();
-    }, 2200);
-    return;
-  }
 
-  scheduleNextAiMove();
+      const outcome = aiRival.applyArrival(move.targetKey);
+      rivalRoomsCount = aiRival.visited.size;
+      rivalBombsHit = aiRival.bombsHit;
+      updateRaceHUD();
+
+      if (outcome === 'win') {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        snapRivalToCell(board.goalKey);
+        finishRace(false, elapsed, aiRival.visited.size, aiRival.bombsHit);
+        return;
+      }
+
+      if (outcome === 'bomb') {
+        const bombedKey = move.targetKey;
+        scheduleDelayedRivalVisual(() => {
+          rivalQueue = [];
+          rivalSegment = null;
+          scene3d.triggerRivalExplosion(bombedKey);
+          showToast(`${rivalDisplayName()} hit a bomb and exploded back to START!`, 'safe', 2300);
+        }, RIVAL_VISUAL_DELAY_MS);
+
+        scheduleDelayedRivalVisual(() => {
+          resetRivalToStart();
+        }, RIVAL_VISUAL_DELAY_MS + 2200);
+
+        aiRespawnTimer = setTimeout(() => {
+          aiRespawnTimer = null;
+          if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
+          aiRival.respawnAtStart();
+          scheduleNextAiMove();
+        }, 2200);
+        return;
+      }
+
+      scheduleNextAiMove();
+    }, totalTravelMs);
+  }, aiRival.nextThinkDelayMs());
 }
 
 function leaveRaceMode(sendDisconnect = true) {
@@ -1286,8 +1348,6 @@ function animate(now) {
       rivalJumpProgress = 0;
       if (rivalQueue.length > 0) {
         beginNextRivalJump();
-      } else if (raceType === 'ai') {
-        onAiRivalArrivedAtQueueEnd();
       }
     } else {
       const t = rivalSegment.progress;

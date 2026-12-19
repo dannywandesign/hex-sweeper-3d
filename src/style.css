@@ -366,6 +366,17 @@ select:focus {
   width: min(540px, 100%);
 }
 
+.modal-has-close {
+  position: relative;
+}
+
+.modal-close-top {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+}
+
 /* Segmented Tabs inside Race Modal */
 .race-tabs {
   display: grid;
