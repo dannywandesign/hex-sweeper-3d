@@ -9,7 +9,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Race / VS AI** mode, it triggers a **5-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Toggleable Character Transparency:** Characters start solid (opaque) — press `T` anytime (or toggle in **Profile**) to turn transparency on/off for all characters so you can read room numbers underneath.
+- **Toggleable Character Transparency:** Characters start solid (opaque) — press `T` anytime to turn transparency on or off for all characters so you can read room numbers underneath.
 
 ## Difficulties
 | Difficulty | Rooms | Maze ID Prefix |
@@ -22,10 +22,9 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 
 ## Player Profile & Style
 Click **Profile** in the top-right corner to customize and save:
-- **Multiplayer Display Name** (shown in Waiting Rooms, live race bar, and results)
+- **Multiplayer Display Name & Profile Icon** (10 selectable icons shown on the top-right Profile button and in Multiplayer Waiting Rooms)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
-- **Background Style** (`Deep Space`, `Midnight Indigo`, `Emerald Void`, `Volcanic Dusk`, `Arctic Slate`)
-- **Character Transparency** toggle
+- **6 Background Styles** (`Default` clean minimal view + 5 detailed animated 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost`)
 
 ## Competitive Maze IDs
 Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.

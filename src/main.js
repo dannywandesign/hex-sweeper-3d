@@ -22,7 +22,7 @@ const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
 const btnProfile = document.getElementById('btn-profile');
-const profileBtnDot = document.getElementById('profile-btn-dot');
+const profileBtnIcon = document.getElementById('profile-btn-icon');
 const profileBtnName = document.getElementById('profile-btn-name');
 const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
@@ -54,11 +54,11 @@ const toastEl = document.getElementById('toast');
 const overlayProfile = document.getElementById('overlay-profile');
 const btnCloseProfile = document.getElementById('btn-close-profile');
 const profileNameInput = document.getElementById('profile-name-input');
+const iconPickBtns = [...document.querySelectorAll('#swatch-icon .icon-pick-btn')];
 const jacketSwatches = [...document.querySelectorAll('#swatch-jacket .swatch-btn')];
 const skinSwatches = [...document.querySelectorAll('#swatch-skin .swatch-btn')];
 const hairSwatches = [...document.querySelectorAll('#swatch-hair .swatch-btn')];
 const themeBtns = [...document.querySelectorAll('#theme-grid .theme-btn')];
-const btnProfileTransparency = document.getElementById('btn-profile-transparency');
 
 // Race Lobby Modal elements
 const overlayStart = document.getElementById('overlay-start');
@@ -94,10 +94,10 @@ const waitingCodeBlock = document.getElementById('waiting-code-block');
 const waitingRoomCodeEl = document.getElementById('waiting-room-code');
 const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
 const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
-const rosterYouDot = document.getElementById('roster-you-dot');
+const rosterYouIcon = document.getElementById('roster-you-icon');
 const rosterYouName = document.getElementById('roster-you-name');
 const rosterYouRole = document.getElementById('roster-you-role');
-const rosterOtherDot = document.getElementById('roster-other-dot');
+const rosterOtherIcon = document.getElementById('roster-other-icon');
 const rosterOtherName = document.getElementById('roster-other-name');
 const rosterOtherStatus = document.getElementById('roster-other-status');
 const btnTransferHost = document.getElementById('btn-transfer-host');
@@ -136,10 +136,11 @@ const sfx = new SoundFX();
 function loadSavedProfile() {
   const defaults = {
     name: 'Player',
+    icon: '⬡',
     jacketColor: '#0ea5e9',
     skinColor: '#f5cba7',
     hairColor: '#1e293b',
-    theme: 'space',
+    theme: 'default',
   };
   try {
     const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
@@ -147,6 +148,7 @@ function loadSavedProfile() {
     const parsed = JSON.parse(raw);
     return {
       name: String(parsed.name || 'Player').trim().slice(0, 16) || 'Player',
+      icon: parsed.icon || defaults.icon,
       jacketColor: parsed.jacketColor || defaults.jacketColor,
       skinColor: parsed.skinColor || defaults.skinColor,
       hairColor: parsed.hairColor || defaults.hairColor,
@@ -170,6 +172,7 @@ function saveProfile() {
 // Rival profile (synced live over multiplayer, or styled cleanly for AI)
 let rivalProfile = {
   name: 'Rival',
+  icon: '⚡',
   jacketColor: '#f43f5e',
   skinColor: '#f5cba7',
   hairColor: '#1e293b',
@@ -177,16 +180,23 @@ let rivalProfile = {
 
 function applyProfileToUIAndScene() {
   const displayName = playerProfile.name || 'Player';
+  const icon = playerProfile.icon || '⬡';
   profileNameInput.value = displayName;
   profileBtnName.textContent = displayName === 'Player' ? 'Profile' : displayName;
-  profileBtnDot.style.background = playerProfile.jacketColor;
-  profileBtnDot.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}`;
+
+  // Profile icon shown ONLY on the top-right Profile button and in the Waiting Room
+  profileBtnIcon.textContent = icon;
+  profileBtnIcon.style.borderColor = playerProfile.jacketColor;
+  profileBtnIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
+
+  rosterYouIcon.textContent = icon;
+  rosterYouIcon.style.borderColor = playerProfile.jacketColor;
+  rosterYouIcon.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}66`;
 
   raceYouDot.style.background = playerProfile.jacketColor;
   raceYouDot.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}`;
-  rosterYouDot.style.background = playerProfile.jacketColor;
-  rosterYouDot.style.boxShadow = `0 0 8px ${playerProfile.jacketColor}`;
 
+  iconPickBtns.forEach((b) => b.classList.toggle('active', b.dataset.icon === icon));
   jacketSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.jacketColor));
   skinSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.skinColor));
   hairSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.hairColor));
@@ -204,13 +214,14 @@ function applyProfileToUIAndScene() {
 }
 
 function applyRivalAppearance() {
-  // Ensure rival jacket contrasts if both picked the exact same color in AI mode
   const col = rivalProfile.jacketColor || '#f43f5e';
   scene3d.setCharacterAppearance('rival', rivalProfile);
   raceRivalDot.style.background = col;
   raceRivalDot.style.boxShadow = `0 0 8px ${col}`;
-  rosterOtherDot.style.background = col;
-  rosterOtherDot.style.boxShadow = `0 0 8px ${col}`;
+
+  rosterOtherIcon.textContent = rivalProfile.icon || '⬡';
+  rosterOtherIcon.style.borderColor = col;
+  rosterOtherIcon.style.boxShadow = `0 0 8px ${col}66`;
 }
 
 // Game state
@@ -286,6 +297,7 @@ const raceSession = new RaceSession({
     if (msg.type === 'profile' && msg.profile) {
       rivalProfile = {
         name: String(msg.profile.name || 'Player 2').trim().slice(0, 16) || 'Player 2',
+        icon: msg.profile.icon || '⬡',
         jacketColor: msg.profile.jacketColor || '#f43f5e',
         skinColor: msg.profile.skinColor || '#f5cba7',
         hairColor: msg.profile.hairColor || '#1e293b',
@@ -932,21 +944,13 @@ function toggleFlag(cellKey) {
   refreshHover();
 }
 
-function updateTransparencyUI() {
-  btnProfileTransparency.textContent = playerTransparent ? 'ON (Transparent)' : 'OFF (Solid)';
-  btnProfileTransparency.className = playerTransparent ? 'btn btn-primary' : 'btn btn-secondary';
-}
-
-function toggleTransparency({ silent = false } = {}) {
+function toggleTransparency() {
   playerTransparent = scene3d.setPlayerTransparency(!playerTransparent);
-  updateTransparencyUI();
-  if (!silent) {
-    showToast(
-      `Character Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
-      '',
-      2000
-    );
-  }
+  showToast(
+    `Character Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
+    '',
+    2000
+  );
 }
 
 function setControlsExpanded(next) {
@@ -1186,10 +1190,14 @@ function renderWaitingRoomState() {
 
   if (connected) {
     rosterOtherName.textContent = rivalProfile.name || 'Player 2';
+    rosterOtherIcon.textContent = rivalProfile.icon || '⬡';
     rosterOtherStatus.textContent = isHost ? 'Connected ✓' : 'Host';
     rosterOtherStatus.className = 'roster-badge ready';
   } else {
     rosterOtherName.textContent = 'Player 2';
+    rosterOtherIcon.textContent = '?';
+    rosterOtherIcon.style.borderColor = '#475569';
+    rosterOtherIcon.style.boxShadow = 'none';
     rosterOtherStatus.textContent = 'Waiting...';
     rosterOtherStatus.className = 'roster-badge waiting';
   }
@@ -1236,7 +1244,6 @@ function openProfileModal() {
   overlayStart.classList.add('hidden');
   overlayRace.classList.add('hidden');
   applyProfileToUIAndScene();
-  updateTransparencyUI();
   overlayProfile.classList.remove('hidden');
 }
 
@@ -1257,6 +1264,14 @@ profileNameInput.addEventListener('input', () => {
   playerProfile.name = clean || 'Player';
   saveProfile();
   applyProfileToUIAndScene();
+});
+
+iconPickBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    playerProfile.icon = btn.dataset.icon;
+    saveProfile();
+    applyProfileToUIAndScene();
+  });
 });
 
 jacketSwatches.forEach((btn) => {
@@ -1290,8 +1305,6 @@ themeBtns.forEach((btn) => {
     applyProfileToUIAndScene();
   });
 });
-
-btnProfileTransparency.addEventListener('click', () => toggleTransparency({ silent: true }));
 
 btnRace.addEventListener('click', () => openRaceLobby('local'));
 
@@ -1666,7 +1679,6 @@ function animate(now) {
 
 // Boot initial game & apply saved profile
 applyProfileToUIAndScene();
-updateTransparencyUI();
 
 const urlParams = new URLSearchParams(window.location.search);
 const raceParam = urlParams.get('race');

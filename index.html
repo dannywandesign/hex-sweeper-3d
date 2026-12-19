@@ -109,7 +109,7 @@
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
         <button id="btn-profile" class="btn btn-profile" title="Customize Player Profile &amp; Style">
-          <i id="profile-btn-dot" class="racer-dot dot-you"></i>
+          <span id="profile-btn-icon" class="profile-avatar-badge">⬡</span>
           <span id="profile-btn-name">Profile</span>
         </button>
         <button id="btn-race" class="btn btn-race" title="Local / Online Race &amp; VS AI">Race Mode</button>
@@ -211,6 +211,22 @@
         </div>
 
         <div class="profile-section">
+          <span class="field-label">Profile Icon <span class="label-hint">(shown on Profile button &amp; Waiting Room)</span></span>
+          <div id="swatch-icon" class="icon-row">
+            <button type="button" class="icon-pick-btn" data-icon="⬡" title="Hexagon">⬡</button>
+            <button type="button" class="icon-pick-btn" data-icon="⚡" title="Lightning">⚡</button>
+            <button type="button" class="icon-pick-btn" data-icon="🔥" title="Flame">🔥</button>
+            <button type="button" class="icon-pick-btn" data-icon="🦊" title="Fox">🦊</button>
+            <button type="button" class="icon-pick-btn" data-icon="👾" title="Arcade">👾</button>
+            <button type="button" class="icon-pick-btn" data-icon="🚀" title="Rocket">🚀</button>
+            <button type="button" class="icon-pick-btn" data-icon="👑" title="Crown">👑</button>
+            <button type="button" class="icon-pick-btn" data-icon="🐉" title="Dragon">🐉</button>
+            <button type="button" class="icon-pick-btn" data-icon="💎" title="Gem">💎</button>
+            <button type="button" class="icon-pick-btn" data-icon="🎯" title="Target">🎯</button>
+          </div>
+        </div>
+
+        <div class="profile-section">
           <span class="field-label">Player Jacket &amp; Accent Color</span>
           <div id="swatch-jacket" class="swatch-row">
             <button type="button" class="swatch-btn" data-color="#0ea5e9" style="--sw:#0ea5e9" title="Cyan"></button>
@@ -250,20 +266,13 @@
         <div class="profile-section">
           <span class="field-label">Background Style</span>
           <div id="theme-grid" class="theme-grid">
+            <button type="button" class="theme-btn" data-theme="default">Default</button>
             <button type="button" class="theme-btn" data-theme="space">Deep Space</button>
-            <button type="button" class="theme-btn" data-theme="indigo">Midnight Indigo</button>
-            <button type="button" class="theme-btn" data-theme="emerald">Emerald Void</button>
+            <button type="button" class="theme-btn" data-theme="indigo">Cyber Grid</button>
+            <button type="button" class="theme-btn" data-theme="emerald">Emerald Aurora</button>
             <button type="button" class="theme-btn" data-theme="volcanic">Volcanic Dusk</button>
-            <button type="button" class="theme-btn" data-theme="arctic">Arctic Slate</button>
+            <button type="button" class="theme-btn" data-theme="arctic">Arctic Frost</button>
           </div>
-        </div>
-
-        <div class="profile-toggle-row">
-          <div>
-            <div class="profile-toggle-title">Character Transparency</div>
-            <div class="race-box-sub">See room numbers through characters (or press <kbd>T</kbd> anytime).</div>
-          </div>
-          <button type="button" id="btn-profile-transparency" class="btn btn-secondary">OFF (Solid)</button>
         </div>
       </div>
     </div>
@@ -384,14 +393,14 @@
             <div class="roster-card">
               <div class="roster-row">
                 <span>
-                  <i id="roster-you-dot" class="racer-dot dot-you"></i>
+                  <span id="roster-you-icon" class="profile-avatar-badge">⬡</span>
                   <span id="roster-you-name">Player (You)</span>
                 </span>
                 <span id="roster-you-role" class="roster-badge ready">Host</span>
               </div>
               <div class="roster-row">
                 <span>
-                  <i id="roster-other-dot" class="racer-dot dot-rival"></i>
+                  <span id="roster-other-icon" class="profile-avatar-badge">⬡</span>
                   <span id="roster-other-name">Player 2</span>
                 </span>
                 <div class="roster-right-actions">

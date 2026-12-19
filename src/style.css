@@ -262,10 +262,71 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 4px 10px 4px 6px;
   font-size: 12px;
   background: rgba(30, 41, 59, 0.92);
   border-color: rgba(148, 163, 184, 0.38);
+}
+
+.profile-avatar-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1.5px solid var(--cyan);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.35);
+  flex-shrink: 0;
+}
+
+.label-hint {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+
+.icon-row {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 500px) {
+  .icon-row {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+.icon-pick-btn {
+  height: 36px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.icon-pick-btn:hover {
+  transform: scale(1.08);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.icon-pick-btn.active {
+  background: rgba(34, 211, 238, 0.22);
+  border-color: #67e8f9;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.4);
+  transform: scale(1.08);
 }
 
 .btn-mini {
@@ -753,23 +814,6 @@ select:focus {
   background: linear-gradient(135deg, rgba(2, 132, 199, 0.9), rgba(6, 182, 212, 0.9));
   border-color: #67e8f9;
   color: #031522;
-}
-
-.profile-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-}
-
-.profile-toggle-title {
-  font-size: 13px;
-  font-weight: 800;
-  color: #f8fafc;
 }
 
 button:disabled {

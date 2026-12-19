@@ -15,62 +15,84 @@ export const POST_RADIUS = 0.21;
 export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
 
 export const BACKGROUND_THEMES = {
-  space: {
-    id: 'space',
-    label: 'Deep Space',
+  default: {
+    id: 'default',
+    label: 'Default',
     bg: '#060a13',
     fog: '#060a13',
+    fogDensity: 0.002,
     hemiSky: '#d8eeff',
     hemiGround: '#131d30',
     rim: '#38bdf8',
-    starColor: '#7dd3fc',
-    starsOpacity: 0.55,
+  },
+  space: {
+    id: 'space',
+    label: 'Deep Space',
+    bg: '#040712',
+    fog: '#040712',
+    fogDensity: 0.0014,
+    hemiSky: '#dbeafe',
+    hemiGround: '#11182f',
+    rim: '#60a5fa',
   },
   indigo: {
     id: 'indigo',
-    label: 'Midnight Indigo',
-    bg: '#0b0e26',
-    fog: '#0b0e26',
-    hemiSky: '#ddd6fe',
-    hemiGround: '#1a1538',
+    label: 'Cyber Grid',
+    bg: '#090b22',
+    fog: '#090b22',
+    fogDensity: 0.0018,
+    hemiSky: '#e0d7ff',
+    hemiGround: '#1a1438',
     rim: '#a78bfa',
-    starColor: '#c4b5fd',
-    starsOpacity: 0.65,
   },
   emerald: {
     id: 'emerald',
-    label: 'Emerald Void',
-    bg: '#041417',
-    fog: '#041417',
+    label: 'Emerald Aurora',
+    bg: '#031317',
+    fog: '#031317',
+    fogDensity: 0.0016,
     hemiSky: '#ccfbf1',
-    hemiGround: '#0a2426',
+    hemiGround: '#0a2626',
     rim: '#34d399',
-    starColor: '#5eead4',
-    starsOpacity: 0.55,
   },
   volcanic: {
     id: 'volcanic',
     label: 'Volcanic Dusk',
-    bg: '#16090e',
-    fog: '#16090e',
+    bg: '#14070b',
+    fog: '#14070b',
+    fogDensity: 0.0017,
     hemiSky: '#fde68a',
-    hemiGround: '#291117',
+    hemiGround: '#2b1015',
     rim: '#fb923c',
-    starColor: '#fdba74',
-    starsOpacity: 0.5,
   },
   arctic: {
     id: 'arctic',
-    label: 'Arctic Slate',
-    bg: '#142033',
-    fog: '#142033',
+    label: 'Arctic Frost',
+    bg: '#0e1b2e',
+    fog: '#0e1b2e',
+    fogDensity: 0.0015,
     hemiSky: '#f0f9ff',
-    hemiGround: '#1e2f4a',
+    hemiGround: '#1d324d',
     rim: '#93c5fd',
-    starColor: '#e0f2fe',
-    starsOpacity: 0.35,
   },
 };
+
+function makeSoftGlowTexture(innerColor, midColor) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(128, 128, 4, 128, 128, 124);
+  g.addColorStop(0, innerColor);
+  g.addColorStop(0.45, midColor);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 const CLUE_COLORS = {
   0: '#22d3ee',
@@ -340,8 +362,11 @@ export class HoneycombScene {
     this.rimLight.position.set(-28, 30, -24);
     this.scene.add(this.rimLight);
 
-    // Subtle ambient starfield backdrop below/around the floating honeycomb
-    this._createStarfield();
+    // Rich themed 3D background container (lazily built & cached per theme; Default stays clean!)
+    this.bgRoot = new THREE.Group();
+    this.scene.add(this.bgRoot);
+    this.bgThemeGroups = new Map();
+    this.activeThemeId = 'default';
 
     this.characterLight = new THREE.PointLight('#38bdf8', 4.5, 16, 1.4);
     this.scene.add(this.characterLight);
@@ -443,39 +468,400 @@ export class HoneycombScene {
     window.addEventListener('resize', this._onResize);
   }
 
-  _createStarfield() {
-    const count = 420;
-    const positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const r = 75 + Math.random() * 190;
-      const theta = Math.random() * Math.PI * 2;
-      positions[i * 3] = Math.cos(theta) * r;
-      positions[i * 3 + 1] = -38 + Math.random() * 55;
-      positions[i * 3 + 2] = Math.sin(theta) * r;
+  _buildBackgroundThemeGroup(themeId) {
+    const group = new THREE.Group();
+    const animators = [];
+
+    if (themeId === 'space') {
+      // 1. Multi-colored crisp deep-space starfield
+      const starCount = 700;
+      const pos = new Float32Array(starCount * 3);
+      const col = new Float32Array(starCount * 3);
+      const palette = [
+        new THREE.Color('#ffffff'),
+        new THREE.Color('#93c5fd'),
+        new THREE.Color('#c4b5fd'),
+        new THREE.Color('#fde68a'),
+      ];
+      for (let i = 0; i < starCount; i++) {
+        const r = 60 + Math.random() * 210;
+        const a = Math.random() * Math.PI * 2;
+        pos[i * 3] = Math.cos(a) * r;
+        pos[i * 3 + 1] = -58 + Math.random() * 78;
+        pos[i * 3 + 2] = Math.sin(a) * r;
+        const c = palette[i % palette.length];
+        col[i * 3] = c.r;
+        col[i * 3 + 1] = c.g;
+        col[i * 3 + 2] = c.b;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const stars = new THREE.Points(
+        starGeo,
+        new THREE.PointsMaterial({
+          size: 1.55,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        })
+      );
+      group.add(stars);
+
+      // 2. Soft colorful nebula clouds glowing far below/around the honeycomb
+      const nebTexBlue = makeSoftGlowTexture('rgba(56,189,248,0.34)', 'rgba(37,99,235,0.14)');
+      const nebTexPurple = makeSoftGlowTexture('rgba(168,85,247,0.32)', 'rgba(109,40,217,0.12)');
+      const nebTexPink = makeSoftGlowTexture('rgba(244,114,182,0.26)', 'rgba(190,24,93,0.1)');
+      const nebSpecs = [
+        { x: -62, y: -38, z: -48, s: 115, tex: nebTexBlue },
+        { x: 68, y: -44, z: 36, s: 125, tex: nebTexPurple },
+        { x: -35, y: -48, z: 62, s: 105, tex: nebTexPink },
+        { x: 45, y: -36, z: -64, s: 95, tex: nebTexBlue },
+      ];
+      const nebGeo = new THREE.PlaneGeometry(1, 1);
+      nebGeo.rotateX(-Math.PI / 2);
+      for (const n of nebSpecs) {
+        const mesh = new THREE.Mesh(
+          nebGeo,
+          new THREE.MeshBasicMaterial({ map: n.tex, transparent: true, depthWrite: false })
+        );
+        mesh.position.set(n.x, n.y, n.z);
+        mesh.scale.set(n.s, 1, n.s);
+        group.add(mesh);
+      }
+
+      // 3. Two distant orbiting ringed planets & asteroid specks
+      const planetOrbit = new THREE.Group();
+      const p1 = new THREE.Group();
+      const p1Body = new THREE.Mesh(
+        new THREE.SphereGeometry(6.8, 22, 18),
+        new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0c4a6e', roughness: 0.65 })
+      );
+      const p1Ring = new THREE.Mesh(
+        new THREE.RingGeometry(9.2, 13.5, 36),
+        new THREE.MeshBasicMaterial({
+          color: '#7dd3fc',
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+        })
+      );
+      p1Ring.rotation.x = Math.PI * 0.42;
+      p1Ring.rotation.y = 0.35;
+      p1.add(p1Body, p1Ring);
+      p1.position.set(-88, -14, -52);
+      planetOrbit.add(p1);
+
+      const p2 = new THREE.Mesh(
+        new THREE.SphereGeometry(4.4, 20, 16),
+        new THREE.MeshStandardMaterial({ color: '#c084fc', emissive: '#4c1d95', roughness: 0.6 })
+      );
+      p2.position.set(92, -18, 48);
+      planetOrbit.add(p2);
+      group.add(planetOrbit);
+
+      animators.push((dt) => {
+        stars.rotation.y += dt * 0.008;
+        planetOrbit.rotation.y += dt * 0.025;
+        p1Body.rotation.y += dt * 0.15;
+      });
+    } else if (themeId === 'indigo') {
+      // Cyber Grid: infinite glowing neon wireframe grid + floating data cubes + perimeter neon rings
+      const grid = new THREE.GridHelper(360, 48, '#a78bfa', '#312e81');
+      grid.position.y = -20;
+      grid.material.transparent = true;
+      grid.material.opacity = 0.55;
+      group.add(grid);
+
+      const cyberGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(175, 175).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          map: makeSoftGlowTexture('rgba(139,92,246,0.28)', 'rgba(56,189,248,0.12)'),
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      cyberGlow.position.y = -19.8;
+      group.add(cyberGlow);
+
+      // Outer concentric glowing neon circuit rings
+      for (const rad of [68, 92, 118]) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(rad, rad + 0.45, 6),
+          new THREE.MeshBasicMaterial({
+            color: rad === 92 ? '#38bdf8' : '#8b5cf6',
+            transparent: true,
+            opacity: 0.35,
+            side: THREE.DoubleSide,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -19.2;
+        group.add(ring);
+      }
+
+      // Floating glowing neon data cubes rising gently around the outside
+      const cubes = [];
+      const cubeGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+      for (let i = 0; i < 42; i++) {
+        const a = (i / 42) * Math.PI * 2 + Math.random() * 0.2;
+        const r = 64 + Math.random() * 62;
+        const mesh = new THREE.Mesh(
+          cubeGeo,
+          new THREE.MeshBasicMaterial({
+            color: i % 2 === 0 ? '#a78bfa' : '#22d3ee',
+            transparent: true,
+            opacity: 0.55,
+            wireframe: i % 3 === 0,
+          })
+        );
+        mesh.position.set(Math.cos(a) * r, -24 + Math.random() * 28, Math.sin(a) * r);
+        group.add(mesh);
+        cubes.push({ mesh, speed: 1.4 + Math.random() * 2.2 });
+      }
+
+      animators.push((dt, elapsed) => {
+        for (const c of cubes) {
+          c.mesh.position.y += dt * c.speed;
+          c.mesh.rotation.x += dt * 0.7;
+          c.mesh.rotation.y += dt * 0.9;
+          if (c.mesh.position.y > 10) c.mesh.position.y = -24;
+        }
+        cyberGlow.material.opacity = 0.8 + Math.sin(elapsed * 1.4) * 0.15;
+      });
+    } else if (themeId === 'emerald') {
+      // Emerald Aurora: glowing aurora curtains + translucent rings + floating bioluminescent motes
+      const auroraTex1 = makeSoftGlowTexture('rgba(52,211,153,0.34)', 'rgba(6,182,212,0.14)');
+      const auroraTex2 = makeSoftGlowTexture('rgba(45,212,191,0.30)', 'rgba(16,185,129,0.10)');
+      const ribbons = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const r = 74 + (i % 2) * 20;
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(78, 30),
+          new THREE.MeshBasicMaterial({
+            map: i % 2 === 0 ? auroraTex1 : auroraTex2,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        mesh.position.set(Math.cos(a) * r, -16, Math.sin(a) * r);
+        mesh.lookAt(0, -16, 0);
+        group.add(mesh);
+        ribbons.push({ mesh, baseY: -16, phase: i * 1.1 });
+      }
+
+      const pool = new THREE.Mesh(
+        new THREE.PlaneGeometry(210, 210).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map: auroraTex1, transparent: true, depthWrite: false })
+      );
+      pool.position.y = -28;
+      group.add(pool);
+
+      const moteCount = 260;
+      const mPos = new Float32Array(moteCount * 3);
+      for (let i = 0; i < moteCount; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 42 + Math.random() * 110;
+        mPos[i * 3] = Math.cos(a) * r;
+        mPos[i * 3 + 1] = -26 + Math.random() * 34;
+        mPos[i * 3 + 2] = Math.sin(a) * r;
+      }
+      const mGeo = new THREE.BufferGeometry();
+      mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
+      const motes = new THREE.Points(
+        mGeo,
+        new THREE.PointsMaterial({
+          color: '#5eead4',
+          size: 1.7,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+        })
+      );
+      group.add(motes);
+
+      animators.push((dt, elapsed) => {
+        motes.rotation.y += dt * 0.03;
+        for (const r of ribbons) {
+          r.mesh.position.y = r.baseY + Math.sin(elapsed * 0.9 + r.phase) * 3.2;
+        }
+      });
+    } else if (themeId === 'volcanic') {
+      // Volcanic Dusk: glowing lava pools below + obsidian spires around outside + rising fiery embers
+      const lavaTex = makeSoftGlowTexture('rgba(249,115,22,0.44)', 'rgba(220,38,38,0.18)');
+      const lavaSpecs = [
+        { x: 0, z: 0, s: 170, y: -26 },
+        { x: -65, z: -40, s: 105, y: -25 },
+        { x: 68, z: 42, s: 110, y: -25 },
+      ];
+      const planeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const lavaMeshes = [];
+      for (const l of lavaSpecs) {
+        const m = new THREE.Mesh(
+          planeGeo,
+          new THREE.MeshBasicMaterial({ map: lavaTex, transparent: true, depthWrite: false })
+        );
+        m.position.set(l.x, l.y, l.z);
+        m.scale.set(l.s, 1, l.s);
+        group.add(m);
+        lavaMeshes.push(m);
+      }
+
+      // Obsidian volcanic spires around the far outer rim
+      const spireMat = new THREE.MeshStandardMaterial({
+        color: '#1c1014',
+        emissive: '#7f1d1d',
+        emissiveIntensity: 0.35,
+        roughness: 0.85,
+      });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + 0.12;
+        const r = 74 + (i % 3) * 14;
+        const h = 14 + (i % 4) * 5;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(4.2, h, 5), spireMat);
+        spire.position.set(Math.cos(a) * r, -24 + h / 2, Math.sin(a) * r);
+        spire.rotation.y = i * 0.7;
+        group.add(spire);
+      }
+
+      // Rising fiery ash embers
+      const emberCount = 260;
+      const ePos = new Float32Array(emberCount * 3);
+      for (let i = 0; i < emberCount; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 36 + Math.random() * 110;
+        ePos[i * 3] = Math.cos(a) * r;
+        ePos[i * 3 + 1] = -28 + Math.random() * 44;
+        ePos[i * 3 + 2] = Math.sin(a) * r;
+      }
+      const eGeo = new THREE.BufferGeometry();
+      eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
+      const embers = new THREE.Points(
+        eGeo,
+        new THREE.PointsMaterial({
+          color: '#fb923c',
+          size: 1.85,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        })
+      );
+      group.add(embers);
+
+      animators.push((dt, elapsed) => {
+        const arr = eGeo.attributes.position.array;
+        for (let i = 0; i < emberCount; i++) {
+          arr[i * 3 + 1] += dt * (2.2 + (i % 5) * 0.55);
+          if (arr[i * 3 + 1] > 16) arr[i * 3 + 1] = -28;
+        }
+        eGeo.attributes.position.needsUpdate = true;
+        lavaMeshes[0].material.opacity = 0.78 + Math.sin(elapsed * 2.1) * 0.16;
+      });
+    } else if (themeId === 'arctic') {
+      // Arctic Frost: glacial halo + floating faceted ice crystal shards + gently drifting snow
+      const frostGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(210, 210).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          map: makeSoftGlowTexture('rgba(186,230,253,0.28)', 'rgba(56,189,248,0.10)'),
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      frostGlow.position.y = -26;
+      group.add(frostGlow);
+
+      const crystalMat = new THREE.MeshStandardMaterial({
+        color: '#bae6fd',
+        emissive: '#0284c7',
+        emissiveIntensity: 0.25,
+        roughness: 0.2,
+        metalness: 0.3,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const crystals = [];
+      const crystalGeo = new THREE.OctahedronGeometry(2.6, 0);
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const r = 72 + (i % 3) * 16;
+        const c = new THREE.Mesh(crystalGeo, crystalMat);
+        c.scale.set(0.75, 2.2 + (i % 3) * 0.5, 0.75);
+        c.position.set(Math.cos(a) * r, -16 + (i % 4) * 3, Math.sin(a) * r);
+        c.rotation.z = (Math.random() - 0.5) * 0.4;
+        group.add(c);
+        crystals.push({ mesh: c, baseY: c.position.y, phase: i * 0.9 });
+      }
+
+      const snowCount = 320;
+      const sPos = new Float32Array(snowCount * 3);
+      for (let i = 0; i < snowCount; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 28 + Math.random() * 125;
+        sPos[i * 3] = Math.cos(a) * r;
+        sPos[i * 3 + 1] = -26 + Math.random() * 48;
+        sPos[i * 3 + 2] = Math.sin(a) * r;
+      }
+      const sGeo = new THREE.BufferGeometry();
+      sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+      const snow = new THREE.Points(
+        sGeo,
+        new THREE.PointsMaterial({
+          color: '#e0f2fe',
+          size: 1.5,
+          transparent: true,
+          opacity: 0.8,
+          depthWrite: false,
+        })
+      );
+      group.add(snow);
+
+      animators.push((dt, elapsed) => {
+        const arr = sGeo.attributes.position.array;
+        for (let i = 0; i < snowCount; i++) {
+          arr[i * 3 + 1] -= dt * (1.5 + (i % 4) * 0.4);
+          if (arr[i * 3 + 1] < -26) arr[i * 3 + 1] = 22;
+        }
+        sGeo.attributes.position.needsUpdate = true;
+        snow.rotation.y += dt * 0.015;
+        for (const c of crystals) {
+          c.mesh.rotation.y += dt * 0.35;
+          c.mesh.position.y = c.baseY + Math.sin(elapsed * 1.1 + c.phase) * 1.4;
+        }
+      });
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    this.starMat = new THREE.PointsMaterial({
-      color: '#7dd3fc',
-      size: 1.35,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-    });
-    this.starfield = new THREE.Points(geo, this.starMat);
-    this.scene.add(this.starfield);
+
+    group.userData.animators = animators;
+    this.bgRoot.add(group);
+    return group;
   }
 
   setBackgroundTheme(themeId) {
-    const theme = BACKGROUND_THEMES[themeId] || BACKGROUND_THEMES.space;
+    const id = BACKGROUND_THEMES[themeId] ? themeId : 'default';
+    const theme = BACKGROUND_THEMES[id];
+    this.activeThemeId = id;
+
     this.scene.background.set(theme.bg);
-    if (this.scene.fog) this.scene.fog.color.set(theme.fog);
+    if (this.scene.fog) {
+      this.scene.fog.color.set(theme.fog);
+      this.scene.fog.density = theme.fogDensity;
+    }
     this.hemiLight.color.set(theme.hemiSky);
     this.hemiLight.groundColor.set(theme.hemiGround);
     this.rimLight.color.set(theme.rim);
-    if (this.starMat) {
-      this.starMat.color.set(theme.starColor);
-      this.starMat.opacity = theme.starsOpacity;
+
+    // Hide all cached background theme groups, then show/build the active one (Default stays clean!)
+    for (const grp of this.bgThemeGroups.values()) {
+      grp.visible = false;
+    }
+    if (id !== 'default') {
+      if (!this.bgThemeGroups.has(id)) {
+        this.bgThemeGroups.set(id, this._buildBackgroundThemeGroup(id));
+      }
+      this.bgThemeGroups.get(id).visible = true;
     }
   }
 
@@ -1439,6 +1825,14 @@ export class HoneycombScene {
       rivalJumpProgress,
       rivalHopParity
     );
+
+    // Animate active detailed background environment
+    const activeBg = this.bgThemeGroups.get(this.activeThemeId);
+    if (activeBg && activeBg.visible && activeBg.userData.animators) {
+      for (const fn of activeBg.userData.animators) {
+        fn(dt, elapsed);
+      }
+    }
 
     // Subtle pulse on hover ring
     if (this.hoverRing && this.hoverRing.visible) {
