@@ -24,23 +24,27 @@ export class SoundFX {
     return this.muted;
   }
 
-  playDoorOpen() {
+  playJump() {
     const ctx = this._ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Low mechanical pneumatic slide
+    // Crisp upward springy hop whoosh
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(115, now);
-    osc.frequency.exponentialRampToValueAtTime(64, now + 0.24);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.3);
+    osc.stop(now + 0.18);
+  }
+
+  playDoorOpen() {
+    this.playJump();
   }
 
   playSafeReveal(stepIndex = 0) {

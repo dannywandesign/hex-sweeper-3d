@@ -1,4 +1,4 @@
-import { hexToWorld, edgeKey, shortestExploredPath } from './hex.js';
+import { hexToWorld, shortestExploredPath } from './hex.js';
 import { generateSolvableBoard } from './solver.js';
 import { HoneycombScene } from './scene.js';
 import { SoundFX } from './audio.js';
@@ -55,7 +55,6 @@ let pieceYaw = Math.PI / 2;
 let currentRoomKey = null;
 let moveQueue = [];
 let moveSegment = null;
-let previewOpenEdge = null;
 
 // Mouse / camera state
 let pointerDown = false;
@@ -105,7 +104,6 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
-  previewOpenEdge = null;
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
@@ -115,7 +113,7 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
   currentRoomKey = board.startKey;
 
   scene3d.buildBoard(board);
-  scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw);
+  scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
 
   // Initial safe flood-fill from Start (clue 0) without auto-entering Goal
   revealSafeRoom(board.startKey, { silent: true });
@@ -152,7 +150,6 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
   }
 
   if (!silent && newlyRevealed.length > 0) {
-    sfx.playDoorOpen();
     newlyRevealed.forEach((_, idx) => sfx.playSafeReveal(idx));
     if (newlyRevealed.length > 1) {
       showToast(`Clear chamber! ${newlyRevealed.length} connected safe rooms unlocked.`, 'safe', 2200);
@@ -198,7 +195,6 @@ function handleRoomClick(cellKey) {
 function beginNextMoveStep() {
   if (moveQueue.length === 0) {
     moveSegment = null;
-    previewOpenEdge = null;
     syncAllVisuals();
     return;
   }
@@ -210,13 +206,7 @@ function beginNextMoveStep() {
   const toPos = hexToWorld(toCell.q, toCell.r);
   const entersUnvisited = !visited.has(nextKey);
 
-  if (entersUnvisited) {
-    previewOpenEdge = edgeKey(currentRoomKey, nextKey);
-    sfx.playDoorOpen();
-    syncAllVisuals();
-  } else {
-    previewOpenEdge = null;
-  }
+  sfx.playJump();
 
   moveSegment = {
     fromKey: currentRoomKey,
@@ -232,8 +222,7 @@ function completeMoveStep(seg) {
   currentRoomKey = seg.toKey;
   piecePos.x = seg.toPos.x;
   piecePos.z = seg.toPos.z;
-  scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw);
-  previewOpenEdge = null;
+  scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
   moveSegment = null;
 
   if (seg.entersUnvisited) {
@@ -338,7 +327,6 @@ function syncAllVisuals() {
     gameOver,
     won,
     detonatedKey,
-    previewOpenEdge,
   });
 }
 
@@ -560,11 +548,12 @@ function animate(now) {
     }
   }
 
-  let isWalking = false;
+  let isJumping = false;
+  let jumpProgress = 0;
   if (moveSegment && !gameOver && !won) {
-    isWalking = true;
-    const stepSpeed = moveSegment.entersUnvisited ? 3.0 : 4.8;
-    moveSegment.progress += dt * stepSpeed;
+    isJumping = true;
+    const jumpSpeed = moveSegment.entersUnvisited ? 2.8 : 3.9;
+    moveSegment.progress += dt * jumpSpeed;
 
     const dx = moveSegment.toPos.x - moveSegment.fromPos.x;
     const dz = moveSegment.toPos.z - moveSegment.fromPos.z;
@@ -572,16 +561,22 @@ function animate(now) {
     let diff = targetYaw - pieceYaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    pieceYaw += diff * Math.min(1, dt * 16);
+    pieceYaw += diff * Math.min(1, dt * 18);
 
     if (moveSegment.progress >= 1) {
       completeMoveStep(moveSegment);
+      isJumping = false;
+      jumpProgress = 0;
     } else {
       const t = moveSegment.progress;
+      jumpProgress = t;
+      // Smooth horizontal glide + high parabolic jump arc cleanly clearing the 2.4m walls!
       const smooth = t * t * (3 - 2 * t);
+      const jumpPeak = 4.1;
+      const jumpY = Math.sin(Math.PI * t) * jumpPeak;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;
-      scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw);
+      scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, jumpY);
     }
   }
 
@@ -589,7 +584,7 @@ function animate(now) {
     statTime.textContent = formatTime((now - startedAt) / 1000);
   }
 
-  scene3d.update(dt, elapsed, isWalking);
+  scene3d.update(dt, elapsed, isJumping, jumpProgress);
 }
 
 // Boot initial game

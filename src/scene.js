@@ -10,8 +10,6 @@ import {
 
 export const WALL_HEIGHT = 2.4;
 export const LID_HEIGHT = 2.02;
-export const DOOR_WIDTH = 1.96;
-export const DOOR_HEIGHT = 1.9;
 export const WALL_THICKNESS = 0.26;
 export const POST_RADIUS = 0.21;
 export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
@@ -344,7 +342,7 @@ export class HoneycombScene {
     this.defaultCamDistance = 72;
 
     this.rooms = new Map();
-    this.doors = new Map();
+    this.interiorEdges = [];
     this.outerEdges = [];
     this.cornerPosts = new Map();
     this.pickMeshes = [];
@@ -356,6 +354,7 @@ export class HoneycombScene {
     this.hoverRing = null;
     this.character = this._createCharacterPiece();
     this.characterPos = new THREE.Vector3(0, 0, 0);
+    this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
 
     this.raycaster = new THREE.Raycaster();
@@ -463,7 +462,7 @@ export class HoneycombScene {
       this.boardGroup.remove(this.boardGroup.children.pop());
     }
     this.rooms.clear();
-    this.doors.clear();
+    this.interiorEdges = [];
     this.outerEdges = [];
     this.cornerPosts.clear();
     this.pickMeshes = [];
@@ -487,16 +486,8 @@ export class HoneycombScene {
     const pickGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.96);
     const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.91);
 
-    // Architectural wall & uniform door geometries
-    const outerWallGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
-    const pillarWidth = (EDGE_SPAN - DOOR_WIDTH) / 2;
-    const pillarGeo = new THREE.BoxGeometry(pillarWidth, WALL_HEIGHT, WALL_THICKNESS);
-    const lintelHeight = WALL_HEIGHT - DOOR_HEIGHT;
-    const lintelGeo = new THREE.BoxGeometry(DOOR_WIDTH, lintelHeight, WALL_THICKNESS);
-    const doorSlabGeo = new THREE.BoxGeometry(DOOR_WIDTH - 0.04, DOOR_HEIGHT - 0.04, 0.14);
-    const doorSeamGeo = new THREE.BoxGeometry(0.06, DOOR_HEIGHT - 0.08, 0.16);
-
-    // 100% uniform LED top rim bar
+    // Solid full-height architectural wall geometries (no doors — clean filled honeycomb walls!)
+    const solidWallGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
     const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
     const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
     const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
@@ -647,7 +638,7 @@ export class HoneycombScene {
       });
     }
 
-    // 3. Build non-overlapping outer walls & uniform interior doorways
+    // 3. Build solid non-overlapping walls on every hex edge (outer and interior — doors completely filled!)
     const builtEdges = new Set();
 
     for (const cell of board.cells.values()) {
@@ -665,11 +656,11 @@ export class HoneycombScene {
           wallGroup.position.set(mx, 0, mz);
           wallGroup.rotation.y = wallRotY;
 
-          const wall = new THREE.Mesh(outerWallGeo, this.matWall);
+          const wall = new THREE.Mesh(solidWallGeo, this.matWall);
           wall.position.y = WALL_HEIGHT / 2;
           wallGroup.add(wall);
 
-          const rimMat = new THREE.MeshBasicMaterial({ color: '#0ea5e9' });
+          const rimMat = new THREE.MeshBasicMaterial({ color: '#24364f' });
           const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
           topRim.position.y = WALL_HEIGHT + 0.045;
           wallGroup.add(topRim);
@@ -683,62 +674,21 @@ export class HoneycombScene {
         if (builtEdges.has(eKey)) continue;
         builtEdges.add(eKey);
 
-        const doorGroup = new THREE.Group();
-        doorGroup.position.set(mx, 0, mz);
-        doorGroup.rotation.y = wallRotY;
+        const wallGroup = new THREE.Group();
+        wallGroup.position.set(mx, 0, mz);
+        wallGroup.rotation.y = wallRotY;
 
-        // Left & right doorway pillars (strictly inside EDGE_SPAN -> zero corner collision)
-        const leftPillar = new THREE.Mesh(pillarGeo, this.matFrame);
-        leftPillar.position.set(-(DOOR_WIDTH / 2 + pillarWidth / 2), WALL_HEIGHT / 2, 0);
-        doorGroup.add(leftPillar);
+        const wall = new THREE.Mesh(solidWallGeo, this.matFrame);
+        wall.position.y = WALL_HEIGHT / 2;
+        wallGroup.add(wall);
 
-        const rightPillar = new THREE.Mesh(pillarGeo, this.matFrame);
-        rightPillar.position.set(DOOR_WIDTH / 2 + pillarWidth / 2, WALL_HEIGHT / 2, 0);
-        doorGroup.add(rightPillar);
-
-        // Flush top lintel
-        const lintel = new THREE.Mesh(lintelGeo, this.matFrame);
-        lintel.position.set(0, DOOR_HEIGHT + lintelHeight / 2, 0);
-        doorGroup.add(lintel);
-
-        // Uniform top hex wall rim bar (exact same height & thickness as outer walls)
         const rimMat = new THREE.MeshBasicMaterial({ color: '#1a283c' });
         const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
         topRim.position.y = WALL_HEIGHT + 0.045;
-        doorGroup.add(topRim);
+        wallGroup.add(topRim);
 
-        // Vertically retracting blast door (drops cleanly into floor -> NEVER protrudes into neighbor rooms!)
-        const doorPivot = new THREE.Group();
-        const doorSlab = new THREE.Mesh(
-          doorSlabGeo,
-          new THREE.MeshStandardMaterial({
-            color: '#203048',
-            roughness: 0.42,
-            metalness: 0.58,
-          })
-        );
-        doorSlab.position.y = DOOR_HEIGHT / 2;
-        doorPivot.add(doorSlab);
-
-        const doorSeam = new THREE.Mesh(
-          doorSeamGeo,
-          new THREE.MeshBasicMaterial({ color: '#0c1526' })
-        );
-        doorSeam.position.y = DOOR_HEIGHT / 2;
-        doorPivot.add(doorSeam);
-        doorGroup.add(doorPivot);
-
-        this.boardGroup.add(doorGroup);
-
-        this.doors.set(eKey, {
-          edgeKey: eKey,
-          sideA: cell.key,
-          sideB: nKey,
-          doorPivot,
-          rimMat,
-          isOpen: false,
-          openProgress: 0,
-        });
+        this.boardGroup.add(wallGroup);
+        this.interiorEdges.push({ sideA: cell.key, sideB: nKey, rimMat });
       }
     }
 
@@ -759,12 +709,13 @@ export class HoneycombScene {
     this.boardGroup.add(this.character);
   }
 
-  setCharacterTransform(x, z, yaw) {
-    this.characterPos.set(x, 0, z);
+  setCharacterTransform(x, z, yaw, jumpY = 0) {
+    this.characterPos.set(x, jumpY, z);
+    this.characterJumpHeight = jumpY;
     this.characterYaw = yaw;
     this.character.position.set(x, 0, z);
     this.character.rotation.y = yaw;
-    this.characterLight.position.set(x, 3.4, z);
+    this.characterLight.position.set(x, 3.4 + jumpY, z);
   }
 
   _computeFitDistance(radius) {
@@ -871,7 +822,7 @@ export class HoneycombScene {
     return '#1a283c';
   }
 
-  syncState({ visited, flags, gameOver, won, detonatedKey, previewOpenEdge = null }) {
+  syncState({ visited, flags, gameOver, won, detonatedKey }) {
     const board = this.board;
     if (!board) return;
 
@@ -956,22 +907,14 @@ export class HoneycombScene {
       edge.rimMat.color.set(col === '#1a283c' ? '#24364f' : col);
     }
 
-    // 3. Update interior doorway rims
-    for (const door of this.doors.values()) {
-      const aVis = visited.has(door.sideA);
-      const bVis = visited.has(door.sideB);
-      const aDet = door.sideA === detonatedKey;
-      const bDet = door.sideB === detonatedKey;
-
-      door.isOpen =
-        (aVis && bVis) || aDet || bDet || (previewOpenEdge && door.edgeKey === previewOpenEdge);
-
-      const rimColor = this._edgeRimColor(door.sideA, door.sideB, {
+    // 3. Update solid interior wall rims
+    for (const edge of this.interiorEdges) {
+      const rimColor = this._edgeRimColor(edge.sideA, edge.sideB, {
         visited,
         flags,
         detonatedKey,
       });
-      door.rimMat.color.set(rimColor);
+      edge.rimMat.color.set(rimColor);
     }
 
     // 4. Update corner post caps to seamlessly match subtle wall rims
@@ -1093,34 +1036,31 @@ export class HoneycombScene {
     }
   }
 
-  update(dt, elapsed, isWalking = false) {
-    // Animate vertically retracting blast doors (zero horizontal protrusion!)
-    const retractSpeed = 4.2;
-    for (const door of this.doors.values()) {
-      const target = door.isOpen ? 1 : 0;
-      if (door.openProgress !== target) {
-        if (door.openProgress < target) {
-          door.openProgress = Math.min(1, door.openProgress + dt * retractSpeed);
-        } else {
-          door.openProgress = Math.max(0, door.openProgress - dt * retractSpeed);
-        }
-        const eased = 1 - Math.pow(1 - door.openProgress, 3);
-        const remain = Math.max(0.001, 1 - eased);
-        door.doorPivot.scale.y = remain;
-        door.doorPivot.visible = door.openProgress < 0.98;
-      }
-    }
-
-    // Animate character idle / walk bounce & overhead beacon
+  update(dt, elapsed, isJumping = false, jumpProgress = 0) {
+    // Animate character jump arc (with crisp launch stretch & ground halo depth cue) or gentle idle hover
     if (this.character && this.character.userData) {
       const { bodyGroup, halo, beaconMesh } = this.character.userData;
-      bodyGroup.position.y = isWalking
-        ? Math.abs(Math.sin(elapsed * 14)) * 0.24
-        : Math.sin(elapsed * 3.2) * 0.08;
+      if (isJumping) {
+        const y = this.characterJumpHeight;
+        bodyGroup.position.y = y;
+        // Subtle squash-and-stretch during jump arc
+        const stretch = 1 + Math.sin(jumpProgress * Math.PI) * 0.14 - (jumpProgress > 0.88 ? 0.1 : 0);
+        const inv = 1 / Math.sqrt(Math.max(0.7, stretch));
+        bodyGroup.scale.set(inv, stretch, inv);
+
+        // Ground halo tracks below on the floor, shrinking gently at peak height for crisp 3D depth
+        const heightFactor = Math.max(0.35, 1 - y * 0.14);
+        halo.scale.set(heightFactor, heightFactor, 1);
+        halo.material.opacity = 0.85 * heightFactor;
+      } else {
+        bodyGroup.position.y = Math.sin(elapsed * 3.2) * 0.08;
+        bodyGroup.scale.set(1, 1, 1);
+        const haloScale = 1 + Math.sin(elapsed * 4) * 0.08;
+        halo.scale.set(haloScale, haloScale, 1);
+        halo.material.opacity = 0.85;
+      }
       beaconMesh.rotation.y += dt * 2.4;
       beaconMesh.position.y = 2.85 + Math.sin(elapsed * 4.5) * 0.12;
-      const haloScale = 1 + Math.sin(elapsed * 4) * 0.08;
-      halo.scale.set(haloScale, haloScale, 1);
     }
 
     // Subtle pulse on hover ring
