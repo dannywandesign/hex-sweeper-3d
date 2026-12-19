@@ -24,7 +24,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 Click **Profile** in the top-right corner to customize and save:
 - **Multiplayer Display Name & Profile Icon** (10 selectable icons shown in Multiplayer Waiting Rooms and the live Race bar)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
-- **6 Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost`)
+- **6 Matching Board & Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost` — each theming both the 3D world and the honeycomb board's walls, floors, lids, and rims)
 
 ## Competitive Maze IDs
 Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.
