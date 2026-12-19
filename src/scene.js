@@ -290,20 +290,16 @@ export class HoneycombScene {
     this.fxLight = new THREE.PointLight('#ef4444', 0, 28, 1.2);
     this.scene.add(this.fxLight);
 
-    // Cached floor badge textures
+    // Cached floor badge textures (blank 0 rooms show clean empty floor; Start & Exit show centered text)
     this.floorTextures = new Map();
-    for (let n = 0; n <= 6; n++) {
+    for (let n = 1; n <= 6; n++) {
       this.floorTextures.set(
         `clue-${n}`,
-        makeHexFloorTexture(
-          n === 0 ? '•' : String(n),
-          '',
-          CLUE_COLORS[n],
-          n === 0 ? '#0b1626' : '#0d182b'
-        )
+        makeHexFloorTexture(String(n), '', CLUE_COLORS[n], '#0d182b')
       );
     }
-    this.floorTextures.set('goal', makeHexFloorTexture('★', 'EXIT', '#fbbf24', '#261a05'));
+    this.floorTextures.set('start', makeHexFloorTexture('START', '', '#34d399', '#07211a'));
+    this.floorTextures.set('goal', makeHexFloorTexture('EXIT', '', '#fbbf24', '#261a05'));
     this.floorTextures.set('bomb', makeHexFloorTexture('✹', '', '#ef4444', '#2c090e'));
 
     // Cached vault lid textures
@@ -489,7 +485,6 @@ export class HoneycombScene {
     const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.91);
     const badgeGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.78);
     const pickGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.96);
-    const startGlowRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.74, HEX_RADIUS_WORLD * 0.88);
     const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.91);
 
     // Architectural wall & uniform door geometries
@@ -545,18 +540,7 @@ export class HoneycombScene {
       const floorMesh = new THREE.Mesh(floorGeo, this.matFloor);
       roomGroup.add(floorMesh);
 
-      // Emerald inner floor glow outline specifically for the Start chamber (no "START" text!)
-      let startRing = null;
-      if (cell.key === board.startKey) {
-        startRing = new THREE.Mesh(
-          startGlowRingGeo,
-          new THREE.MeshBasicMaterial({ color: '#34d399' })
-        );
-        startRing.position.y = 0.045;
-        roomGroup.add(startRing);
-      }
-
-      // Floor clue badge (hidden for Start; shown for explored rooms, Goal, and revealed bombs)
+      // Floor clue badge (shown for Start, Goal, numbered rooms 1-6, and revealed bombs; blank 0 rooms stay empty)
       const badgeMat = new THREE.MeshBasicMaterial({
         transparent: false,
       });
@@ -661,7 +645,6 @@ export class HoneycombScene {
         flagGroup,
         bombGroup,
         goalBeacon,
-        startRing,
         pickMesh,
       });
     }
@@ -887,15 +870,15 @@ export class HoneycombScene {
 
   _edgeRimColor(cellA, cellB, { visited, flags, detonatedKey }) {
     const board = this.board;
-    if (detonatedKey && (cellA === detonatedKey || cellB === detonatedKey)) return '#ef4444';
-    if (cellA === board.startKey || cellB === board.startKey) return '#34d399';
-    if (cellA === board.goalKey || cellB === board.goalKey) return '#fbbf24';
-    if (flags.has(cellA) || (cellB && flags.has(cellB))) return '#ef4444';
+    if (detonatedKey && (cellA === detonatedKey || cellB === detonatedKey)) return '#c9404a';
+    if (cellA === board.startKey || cellB === board.startKey) return '#2ca378';
+    if (cellA === board.goalKey || cellB === board.goalKey) return '#c99c35';
+    if (flags.has(cellA) || (cellB && flags.has(cellB))) return '#c9404a';
     const aVis = visited.has(cellA);
     const bVis = cellB ? visited.has(cellB) : false;
-    if (aVis && bVis) return '#38bdf8';
-    if (aVis || bVis) return '#22d3ee';
-    return '#183254';
+    if (aVis && bVis) return '#4d647f';
+    if (aVis || bVis) return '#3c526d';
+    return '#1a283c';
   }
 
   syncState({ visited, flags, gameOver, won, detonatedKey, previewOpenEdge = null }) {
@@ -936,21 +919,26 @@ export class HoneycombScene {
         room.badgeMat.needsUpdate = true;
         room.pickMesh.position.y = 0.05;
       } else if (isStart) {
-        // Start room: NO "START" text — highlighted purely by its emerald green light outline!
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
-        room.badgeMesh.visible = false;
-        if (room.startRing) room.startRing.visible = true;
+        room.badgeMesh.visible = true;
+        room.badgeMat.map = this.floorTextures.get('start');
+        room.badgeMat.needsUpdate = true;
         room.pickMesh.position.y = 0.05;
       } else if (isVisited) {
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
-        room.badgeMesh.visible = true;
         const clue = board.clues.get(key);
-        room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
-        room.badgeMat.needsUpdate = true;
+        if (clue === 0) {
+          // Blank room: completely empty floor (no dot in the middle)
+          room.badgeMesh.visible = false;
+        } else {
+          room.badgeMesh.visible = true;
+          room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
+          room.badgeMat.needsUpdate = true;
+        }
         room.pickMesh.position.y = 0.05;
       } else {
         room.lidMesh.visible = true;
@@ -975,7 +963,7 @@ export class HoneycombScene {
     // 2. Update outer boundary wall rims
     for (const edge of this.outerEdges) {
       const col = this._edgeRimColor(edge.cellKey, null, { visited, flags, detonatedKey });
-      edge.rimMat.color.set(col === '#183254' ? '#1c4169' : col);
+      edge.rimMat.color.set(col === '#1a283c' ? '#24364f' : col);
     }
 
     // 3. Update interior doorway rims & consistent door indicator bars
@@ -1011,16 +999,16 @@ export class HoneycombScene {
       }
     }
 
-    // 4. Update corner post caps to seamlessly match adjacent glowing rims
+    // 4. Update corner post caps to seamlessly match subtle wall rims
     for (const post of this.cornerPosts.values()) {
-      let col = '#183254';
+      let col = '#1a283c';
       const cellsArr = [...post.touchingCells];
-      if (cellsArr.includes(detonatedKey)) col = '#ef4444';
-      else if (cellsArr.includes(board.startKey)) col = '#34d399';
-      else if (cellsArr.includes(board.goalKey)) col = '#fbbf24';
-      else if (cellsArr.some((k) => flags.has(k))) col = '#ef4444';
-      else if (cellsArr.some((k) => visited.has(k))) col = '#22d3ee';
-      else if (cellsArr.length < 3) col = '#1c4169';
+      if (detonatedKey && cellsArr.includes(detonatedKey)) col = '#c9404a';
+      else if (cellsArr.includes(board.startKey)) col = '#2ca378';
+      else if (cellsArr.includes(board.goalKey)) col = '#c99c35';
+      else if (cellsArr.some((k) => flags.has(k))) col = '#c9404a';
+      else if (cellsArr.some((k) => visited.has(k))) col = '#4d647f';
+      else if (cellsArr.length < 3) col = '#24364f';
       post.capMat.color.set(col);
     }
   }
