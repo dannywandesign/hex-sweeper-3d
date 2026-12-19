@@ -352,10 +352,26 @@ export class HoneycombScene {
 
     this.hoveredKey = null;
     this.hoverRing = null;
-    this.character = this._createCharacterPiece();
+    this.playerTransparent = true;
+    this.character = this._createCharacterPiece({
+      jacketColor: '#0ea5e9',
+      jacketEmissive: '#0284c7',
+      accentColor: '#22d3ee',
+    });
     this.characterPos = new THREE.Vector3(0, 0, 0);
     this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
+
+    // Rival human character for 2-Player Race mode (coral/rose jacket)
+    this.rivalCharacter = this._createCharacterPiece({
+      jacketColor: '#f43f5e',
+      jacketEmissive: '#be123c',
+      accentColor: '#fb7185',
+    });
+    this.rivalCharacter.visible = false;
+    this.rivalPos = new THREE.Vector3(0, 0, 0);
+    this.rivalJumpHeight = 0;
+    this.rivalYaw = Math.PI / 2;
 
     this.raycaster = new THREE.Raycaster();
     this._ndc = new THREE.Vector2();
@@ -364,8 +380,15 @@ export class HoneycombScene {
     window.addEventListener('resize', this._onResize);
   }
 
-  _createCharacterPiece() {
+  _createCharacterPiece({
+    jacketColor = '#0ea5e9',
+    jacketEmissive = '#0284c7',
+    accentColor = '#22d3ee',
+  } = {}) {
     const group = new THREE.Group();
+
+    const charOpacity = this.playerTransparent ? 0.52 : 1.0;
+    const haloOpacity = this.playerTransparent ? 0.45 : 0.78;
 
     // Subtle ground ring beneath the character's feet (helps visibility without blocking floor numbers)
     const haloGeo = new THREE.RingGeometry(0.68, 0.9, 24);
@@ -373,9 +396,9 @@ export class HoneycombScene {
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
-        color: '#22d3ee',
+        color: accentColor,
         transparent: true,
-        opacity: 0.45,
+        opacity: haloOpacity,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -385,57 +408,71 @@ export class HoneycombScene {
 
     const bodyGroup = new THREE.Group();
 
-    // Semi-transparent materials so the room's Minesweeper number remains readable right through the character
-    const charOpacity = 0.52;
     const matSkin = new THREE.MeshStandardMaterial({
       color: '#f5cba7',
       roughness: 0.55,
       metalness: 0.05,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matHair = new THREE.MeshStandardMaterial({
       color: '#1e293b',
       roughness: 0.7,
       metalness: 0.1,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matJacket = new THREE.MeshStandardMaterial({
-      color: '#0ea5e9',
-      emissive: '#0284c7',
+      color: jacketColor,
+      emissive: jacketEmissive,
       emissiveIntensity: 0.3,
       roughness: 0.45,
       metalness: 0.15,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matPants = new THREE.MeshStandardMaterial({
       color: '#1e293b',
       roughness: 0.65,
       metalness: 0.1,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matShoe = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       roughness: 0.4,
       metalness: 0.1,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matPack = new THREE.MeshStandardMaterial({
       color: '#334155',
       roughness: 0.55,
       metalness: 0.2,
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
     const matEye = new THREE.MeshBasicMaterial({
       color: '#0f172a',
-      transparent: true,
+      transparent: this.playerTransparent,
       opacity: charOpacity,
     });
+    const matPackStrip = new THREE.MeshBasicMaterial({
+      color: accentColor,
+      transparent: this.playerTransparent,
+      opacity: charOpacity,
+    });
+
+    const charMaterials = [
+      matSkin,
+      matHair,
+      matJacket,
+      matPants,
+      matShoe,
+      matPack,
+      matEye,
+      matPackStrip,
+    ];
 
     // Articulated Legs (pivoted at hips y = 0.92)
     function makeLeg(sideX) {
@@ -462,15 +499,12 @@ export class HoneycombScene {
     torso.position.y = 1.35;
     bodyGroup.add(torso);
 
-    // Small backpack on back (-Z) with cyan reflector strip
+    // Small backpack on back (-Z) with accent reflector strip
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.24), matPack);
     pack.position.set(0, 1.38, -0.32);
     bodyGroup.add(pack);
 
-    const packStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.1, 0.04),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: charOpacity })
-    );
+    const packStrip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.04), matPackStrip);
     packStrip.position.set(0, 1.44, -0.44);
     bodyGroup.add(packStrip);
 
@@ -503,7 +537,7 @@ export class HoneycombScene {
     head.position.y = 2.18;
     bodyGroup.add(head);
 
-    // Hair cap (top & back of head so head clearly reads as a human from bird's-eye view!)
+    // Hair cap
     const hairTop = new THREE.Mesh(
       new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
       matHair
@@ -523,7 +557,6 @@ export class HoneycombScene {
     rightEye.position.set(0.12, 2.19, 0.33);
     bodyGroup.add(leftEye, rightEye);
 
-    // Ensure character renders cleanly on top of opaque floor numbers
     bodyGroup.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
     });
@@ -535,8 +568,26 @@ export class HoneycombScene {
       rightArmPivot,
       leftLegPivot,
       rightLegPivot,
+      charMaterials,
     };
     return group;
+  }
+
+  setPlayerTransparency(enabled) {
+    this.playerTransparent = Boolean(enabled);
+    const opacity = this.playerTransparent ? 0.52 : 1.0;
+    const haloOpacity = this.playerTransparent ? 0.45 : 0.78;
+
+    for (const piece of [this.character, this.rivalCharacter]) {
+      if (!piece || !piece.userData) continue;
+      for (const mat of piece.userData.charMaterials) {
+        mat.transparent = this.playerTransparent;
+        mat.opacity = opacity;
+        mat.needsUpdate = true;
+      }
+      piece.userData.halo.material.opacity = haloOpacity;
+    }
+    return this.playerTransparent;
   }
 
   resize() {
@@ -685,25 +736,7 @@ export class HoneycombScene {
       bombGroup.add(bombCore);
       roomGroup.add(bombGroup);
 
-      // Golden Exit beacon column
-      let goalBeacon = null;
-      if (cell.key === board.goalKey) {
-        const beaconMat = new THREE.MeshBasicMaterial({
-          color: '#fbbf24',
-          transparent: true,
-          opacity: 0.22,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        goalBeacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.15, 1.45, 5.2, 6, 1, true),
-          beaconMat
-        );
-        goalBeacon.position.y = 2.6;
-        roomGroup.add(goalBeacon);
-      }
-
-      // Dedicated invisible hex pick mesh
+      // Dedicated invisible hex pick mesh (cylinder glow on Exit removed so EXIT text stays completely clear!)
       const pickMesh = new THREE.Mesh(
         pickGeo,
         new THREE.MeshBasicMaterial({ visible: false })
@@ -723,7 +756,6 @@ export class HoneycombScene {
         lidMat,
         flagGroup,
         bombGroup,
-        goalBeacon,
         pickMesh,
       });
     }
@@ -792,11 +824,64 @@ export class HoneycombScene {
     this.hoverRing.visible = false;
     this.boardGroup.add(this.hoverRing);
 
-    // 5. Add player character piece (restore visibility on new board / retry)
+    // 5. Add player character pieces (restore visibility on new board / retry)
     this.character.visible = true;
     this.characterLight.intensity = 4.5;
     this.shockwaveRing = null;
     this.boardGroup.add(this.character);
+    this.boardGroup.add(this.rivalCharacter);
+  }
+
+  respawnPlayer() {
+    this.character.visible = true;
+    this.characterLight.intensity = 4.5;
+  }
+
+  setRivalVisible(visible) {
+    this.rivalCharacter.visible = Boolean(visible);
+  }
+
+  setRivalTransform(x, z, yaw, jumpY = 0) {
+    this.rivalPos.set(x, jumpY, z);
+    this.rivalJumpHeight = jumpY;
+    this.rivalYaw = yaw;
+    this.rivalCharacter.position.set(x, 0, z);
+    this.rivalCharacter.rotation.y = yaw;
+  }
+
+  triggerRivalExplosion(cellKey) {
+    const cell = this.board?.cells.get(cellKey);
+    if (!cell) return;
+    const { x, z } = hexToWorld(cell.q, cell.r);
+    this.rivalCharacter.visible = false;
+
+    const sparkGeo = new THREE.OctahedronGeometry(0.24, 0);
+    const colors = ['#f43f5e', '#fb7185', '#fbbf24', '#f8fafc'];
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(sparkGeo, mat);
+      mesh.position.set(x, 1.3, z);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 3 + Math.random() * 8;
+      const vy = 4 + Math.random() * 8;
+      this.boardGroup.add(mesh);
+      this.explosionParticles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy,
+        vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 10,
+        ry: (Math.random() - 0.5) * 10,
+        rz: 0,
+        life: 1.0,
+        decay: 1.0,
+        bounce: true,
+      });
+    }
   }
 
   setCharacterTransform(x, z, yaw, jumpY = 0) {
@@ -1126,61 +1211,85 @@ export class HoneycombScene {
     }
   }
 
-  update(dt, elapsed, isJumping = false, jumpProgress = 0, hopParity = 1) {
-    // Animate articulated human limbs during jump arc or idle breathing
-    if (this.character && this.character.userData) {
-      const {
-        bodyGroup,
-        halo,
-        leftArmPivot,
-        rightArmPivot,
-        leftLegPivot,
-        rightLegPivot,
-      } = this.character.userData;
+  _animateHumanPiece(piece, jumpHeight, elapsed, isJumping, jumpProgress, hopParity) {
+    if (!piece || !piece.visible || !piece.userData) return;
+    const {
+      bodyGroup,
+      halo,
+      leftArmPivot,
+      rightArmPivot,
+      leftLegPivot,
+      rightLegPivot,
+    } = piece.userData;
+    const baseHaloOpacity = this.playerTransparent ? 0.45 : 0.78;
 
-      if (isJumping) {
-        const y = this.characterJumpHeight;
-        const arc = Math.sin(jumpProgress * Math.PI);
-        bodyGroup.position.y = y;
-        bodyGroup.rotation.x = arc * 0.24; // dynamic forward lean into jump
+    if (isJumping) {
+      const arc = Math.sin(jumpProgress * Math.PI);
+      bodyGroup.position.y = jumpHeight;
+      bodyGroup.rotation.x = arc * 0.24;
 
-        // Arms swing up & outward during leap
-        leftArmPivot.rotation.x = -arc * 1.35 * hopParity - arc * 0.45;
-        rightArmPivot.rotation.x = arc * 1.15 * hopParity - arc * 0.45;
-        leftArmPivot.rotation.z = -arc * 0.28;
-        rightArmPivot.rotation.z = arc * 0.28;
+      leftArmPivot.rotation.x = -arc * 1.35 * hopParity - arc * 0.45;
+      rightArmPivot.rotation.x = arc * 1.15 * hopParity - arc * 0.45;
+      leftArmPivot.rotation.z = -arc * 0.28;
+      rightArmPivot.rotation.z = arc * 0.28;
 
-        // Legs scissor into mid-air running stride
-        leftLegPivot.rotation.x = -arc * 0.95 * hopParity;
-        rightLegPivot.rotation.x = arc * 0.95 * hopParity;
+      leftLegPivot.rotation.x = -arc * 0.95 * hopParity;
+      rightLegPivot.rotation.x = arc * 0.95 * hopParity;
 
-        const heightFactor = Math.max(0.35, 1 - y * 0.14);
-        halo.scale.set(heightFactor, heightFactor, 1);
-        halo.material.opacity = 0.45 * heightFactor;
-      } else {
-        const breathe = Math.sin(elapsed * 2.8);
-        bodyGroup.position.y = Math.max(0, breathe) * 0.04;
-        bodyGroup.rotation.x = 0;
+      const heightFactor = Math.max(0.35, 1 - jumpHeight * 0.14);
+      halo.scale.set(heightFactor, heightFactor, 1);
+      halo.material.opacity = baseHaloOpacity * heightFactor;
+    } else {
+      const breathe = Math.sin(elapsed * 2.8);
+      bodyGroup.position.y = Math.max(0, breathe) * 0.04;
+      bodyGroup.rotation.x = 0;
 
-        leftArmPivot.rotation.x = breathe * 0.06;
-        rightArmPivot.rotation.x = -breathe * 0.06;
-        leftArmPivot.rotation.z = -0.08;
-        rightArmPivot.rotation.z = 0.08;
-        leftLegPivot.rotation.x = 0;
-        rightLegPivot.rotation.x = 0;
+      leftArmPivot.rotation.x = breathe * 0.06;
+      rightArmPivot.rotation.x = -breathe * 0.06;
+      leftArmPivot.rotation.z = -0.08;
+      rightArmPivot.rotation.z = 0.08;
+      leftLegPivot.rotation.x = 0;
+      rightLegPivot.rotation.x = 0;
 
-        const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.06;
-        halo.scale.set(haloScale, haloScale, 1);
-        halo.material.opacity = 0.45;
-      }
+      const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.06;
+      halo.scale.set(haloScale, haloScale, 1);
+      halo.material.opacity = baseHaloOpacity;
     }
+  }
+
+  update(
+    dt,
+    elapsed,
+    isJumping = false,
+    jumpProgress = 0,
+    hopParity = 1,
+    rivalJumping = false,
+    rivalJumpProgress = 0,
+    rivalHopParity = 1
+  ) {
+    this._animateHumanPiece(
+      this.character,
+      this.characterJumpHeight,
+      elapsed,
+      isJumping,
+      jumpProgress,
+      hopParity
+    );
+    this._animateHumanPiece(
+      this.rivalCharacter,
+      this.rivalJumpHeight,
+      elapsed + 1.2,
+      rivalJumping,
+      rivalJumpProgress,
+      rivalHopParity
+    );
 
     // Subtle pulse on hover ring
     if (this.hoverRing && this.hoverRing.visible) {
       this.hoverRingMat.opacity = 0.72 + 0.24 * Math.sin(elapsed * 6);
     }
 
-    // Animate bombs, flags & goal beacon
+    // Animate bombs & flags
     for (const room of this.rooms.values()) {
       if (room.bombGroup.visible) {
         room.bombGroup.rotation.y += dt * 1.8;
@@ -1188,9 +1297,6 @@ export class HoneycombScene {
       }
       if (room.flagGroup.visible) {
         room.flagGroup.rotation.y = Math.sin(elapsed * 2.2) * 0.18;
-      }
-      if (room.goalBeacon) {
-        room.goalBeacon.rotation.y += dt * 0.5;
       }
     }
 

@@ -1,19 +1,23 @@
 import { hexToWorld, shortestExploredPath } from './hex.js';
-import { generateSolvableBoard, decodeMazeId, randomMazeSeed } from './solver.js';
+import { generateSolvableBoard, decodeMazeId, randomMazeSeed, DIFFICULTIES } from './solver.js';
 import { HoneycombScene } from './scene.js';
 import { SoundFX } from './audio.js';
+import { RaceSession } from './multiplayer.js';
 
 // DOM references
 const viewport = document.getElementById('viewport');
 const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
+const btnStartRace = document.getElementById('btn-start-race');
+const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
 const btnCloseControls = document.getElementById('btn-close-controls');
 const controlsDrawer = document.getElementById('controls-drawer');
 
+const btnRematch = document.getElementById('btn-rematch');
 const btnRetrySame = document.getElementById('btn-retry-same');
 const btnEndCopyId = document.getElementById('btn-end-copy-id');
 const btnPlayAgain = document.getElementById('btn-play-again');
@@ -29,6 +33,24 @@ const hoverStatusEl = document.getElementById('hover-status');
 const toastEl = document.getElementById('toast');
 
 const overlayStart = document.getElementById('overlay-start');
+const overlayRace = document.getElementById('overlay-race');
+const btnCloseRace = document.getElementById('btn-close-race');
+const btnHostRace = document.getElementById('btn-host-race');
+const raceHostSizeEl = document.getElementById('race-host-size');
+const hostRoomPanel = document.getElementById('host-room-panel');
+const hostRoomCodeEl = document.getElementById('host-room-code');
+const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
+const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
+const joinRoomInput = document.getElementById('join-room-input');
+const btnJoinRace = document.getElementById('btn-join-race');
+const raceLobbyStatus = document.getElementById('race-lobby-status');
+
+const raceBar = document.getElementById('race-bar');
+const raceYouRoomsEl = document.getElementById('race-you-rooms');
+const raceRivalRoomsEl = document.getElementById('race-rival-rooms');
+const btnLeaveRace = document.getElementById('btn-leave-race');
+const raceCountdownEl = document.getElementById('race-countdown');
+
 const overlayEnd = document.getElementById('overlay-end');
 const endBadge = document.getElementById('end-badge');
 const endTitle = document.getElementById('end-title');
@@ -52,14 +74,82 @@ let startedAt = 0;
 let finishedElapsedSec = 0;
 let controlsExpanded = false;
 let startedModalOpen = true;
+let playerTransparent = true;
 
-// Character piece state
+// Local player character state
 const piecePos = { x: 0, z: 0 };
 let pieceYaw = Math.PI / 2;
 let currentRoomKey = null;
 let moveQueue = [];
 let moveSegment = null;
 let hopParity = 1;
+let respawning = false;
+let respawnTimer = null;
+
+// 2-Player Multiplayer Race state
+let raceMode = false;
+let raceLockedCountdown = false;
+let countdownTimer = null;
+let myBombsHit = 0;
+let rivalRoomsCount = 0;
+let rivalBombsHit = 0;
+const rivalPos = { x: 0, z: 0 };
+let rivalYaw = Math.PI / 2;
+let rivalRoomKey = null;
+let rivalQueue = [];
+let rivalSegment = null;
+let rivalHopParity = 1;
+
+const raceSession = new RaceSession({
+  onStatus: (text, state) => {
+    raceLobbyStatus.textContent = text;
+    raceLobbyStatus.className = `race-lobby-status ${state === 'error' ? 'error' : state === 'connected' ? 'connected' : ''}`;
+  },
+  onConnected: (role) => {
+    if (role === 'host') {
+      // Host picks a fresh solvable maze on the selected difficulty and launches the synced race!
+      const difficultyId = diffSelect.value;
+      const seed = randomMazeSeed();
+      raceSession.send({ type: 'start', difficultyId, seed });
+      beginSyncedRace(difficultyId, seed);
+    }
+  },
+  onMessage: (msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'start') {
+      beginSyncedRace(msg.difficultyId, msg.seed);
+    } else if (msg.type === 'move' && raceMode && board) {
+      rivalRoomsCount = msg.exploredCount ?? rivalRoomsCount;
+      updateRaceHUD();
+      enqueueRivalJump(msg.fromKey, msg.toKey);
+    } else if (msg.type === 'bomb' && raceMode && board) {
+      rivalBombsHit++;
+      rivalQueue = [];
+      rivalSegment = null;
+      scene3d.triggerRivalExplosion(msg.cellKey);
+      showToast('Rival hit a bomb and exploded back to START!', 'safe', 2400);
+    } else if (msg.type === 'respawn' && raceMode && board) {
+      const startCell = board.cells.get(board.startKey);
+      const ws = hexToWorld(startCell.q, startCell.r);
+      rivalRoomKey = board.startKey;
+      rivalPos.x = ws.x;
+      rivalPos.z = ws.z;
+      rivalYaw = Math.PI / 2;
+      rivalQueue = [];
+      rivalSegment = null;
+      scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
+      scene3d.setRivalVisible(true);
+    } else if (msg.type === 'win' && raceMode && !won && !gameOver) {
+      finishRace(false, msg.elapsedSec, msg.roomsCleared, msg.bombsHit);
+    }
+  },
+  onDisconnected: () => {
+    if (raceMode) {
+      showToast('Rival disconnected from the race.', 'warn', 3500);
+      leaveRaceMode(false);
+    }
+  },
+});
 
 // Mouse / camera state
 let pointerDown = false;
@@ -96,21 +186,44 @@ function isFrontierCell(cellKey) {
   return Boolean(cell && cell.neighbors.some((n) => visited.has(n)));
 }
 
-function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
+function updateRaceHUD() {
+  if (!raceMode) return;
+  raceYouRoomsEl.textContent = `${visited.size}`;
+  raceRivalRoomsEl.textContent = `${rivalRoomsCount}`;
+}
+
+function clearTimers() {
+  if (respawnTimer) {
+    clearTimeout(respawnTimer);
+    respawnTimer = null;
+  }
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  respawning = false;
+  raceLockedCountdown = false;
+  raceCountdownEl.classList.add('hidden');
+}
+
+function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRace = false } = {}) {
+  clearTimers();
   const seed = forcedSeed !== null ? forcedSeed : randomMazeSeed();
   board = generateSolvableBoard(difficultyId, seed);
 
-  // Sync difficulty dropdown, Maze ID input, and URL query parameter (?maze=...)
   if (diffSelect.value !== board.difficulty.id) {
     diffSelect.value = board.difficulty.id;
   }
   mazeIdInput.value = board.mazeId;
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.set('maze', board.mazeId);
-    window.history.replaceState({}, '', url.toString());
-  } catch {
-    // Ignore history API restrictions
+  if (!isRace) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('race');
+      url.searchParams.set('maze', board.mazeId);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions
+    }
   }
 
   visited = new Set();
@@ -118,31 +231,127 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
   gameOver = false;
   won = false;
   detonatedKey = null;
+  myBombsHit = 0;
+  rivalBombsHit = 0;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
+  rivalQueue = [];
+  rivalSegment = null;
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
   piecePos.x = worldStart.x;
-  piecePos.z = worldStart.z;
+  piecePos.z = isRace ? worldStart.z - 0.72 : worldStart.z;
   pieceYaw = Math.PI / 2;
   currentRoomKey = board.startKey;
 
+  rivalPos.x = worldStart.x;
+  rivalPos.z = worldStart.z + 0.72;
+  rivalYaw = Math.PI / 2;
+  rivalRoomKey = board.startKey;
+
   scene3d.buildBoard(board);
+  scene3d.setPlayerTransparency(playerTransparent);
   scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
+  scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
+  scene3d.setRivalVisible(isRace);
 
   // Initial safe flood-fill from Start (clue 0) without auto-entering Goal
   revealSafeRoom(board.startKey, { silent: true });
+  rivalRoomsCount = visited.size;
 
   overlayEnd.classList.add('hidden');
   inspectBar.classList.add('hidden');
   statTime.textContent = '00:00';
   syncAllVisuals();
+  updateRaceHUD();
+}
+
+function beginSyncedRace(difficultyId, seed) {
+  raceMode = true;
+  startedModalOpen = false;
+  overlayStart.classList.add('hidden');
+  overlayRace.classList.add('hidden');
+  raceBar.classList.remove('hidden');
+  diffSelect.disabled = true;
+  btnNew.disabled = true;
+  mazeIdInput.disabled = true;
+  btnLoadId.disabled = true;
+
+  startNewGame(difficultyId, seed, { isRace: true });
+
+  // 3 - 2 - 1 - GO synchronized countdown
+  raceLockedCountdown = true;
+  let count = 3;
+  raceCountdownEl.textContent = String(count);
+  raceCountdownEl.classList.remove('hidden');
+  sfx.playFlag(true);
+
+  countdownTimer = setInterval(() => {
+    count--;
+    if (count > 0) {
+      raceCountdownEl.textContent = String(count);
+      sfx.playFlag(true);
+    } else if (count === 0) {
+      raceCountdownEl.textContent = 'GO!';
+      sfx.playVictory();
+      raceLockedCountdown = false;
+      startedAt = performance.now();
+    } else {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+      raceCountdownEl.classList.add('hidden');
+    }
+  }, 850);
+}
+
+function leaveRaceMode(sendDisconnect = true) {
+  if (sendDisconnect) {
+    raceSession.disconnect();
+  }
+  clearTimers();
+  raceMode = false;
+  raceBar.classList.add('hidden');
+  scene3d.setRivalVisible(false);
+  diffSelect.disabled = false;
+  btnNew.disabled = false;
+  mazeIdInput.disabled = false;
+  btnLoadId.disabled = false;
+  hostRoomPanel.classList.add('hidden');
+  raceLobbyStatus.classList.add('hidden');
+}
+
+function enqueueRivalJump(fromKey, toKey) {
+  if (!board || !board.cells.has(toKey)) return;
+  const fromCell = board.cells.get(fromKey) || board.cells.get(rivalRoomKey || board.startKey);
+  const toCell = board.cells.get(toKey);
+  if (!fromCell || !toCell) return;
+  rivalQueue.push({
+    fromKey: fromCell.key,
+    toKey: toCell.key,
+    fromPos: hexToWorld(fromCell.q, fromCell.r),
+    toPos: hexToWorld(toCell.q, toCell.r),
+  });
+  if (!rivalSegment) {
+    beginNextRivalJump();
+  }
+}
+
+function beginNextRivalJump() {
+  if (rivalQueue.length === 0) {
+    rivalSegment = null;
+    return;
+  }
+  const next = rivalQueue.shift();
+  rivalHopParity *= -1;
+  rivalSegment = { ...next, progress: 0 };
+  scene3d.setRivalVisible(true);
 }
 
 function loadMazeFromInput() {
+  if (raceMode) return;
   const decoded = decodeMazeId(mazeIdInput.value, diffSelect.value);
   if (!decoded) {
     showToast('Enter a valid Maze ID (e.g. M-4K9Z2B).', 'warn', 2400);
@@ -154,16 +363,12 @@ function loadMazeFromInput() {
   showToast(`Loaded Maze ${decoded.mazeId} (${board.difficulty.label})`, 'safe', 2400);
 }
 
-async function copyCurrentMazeId() {
-  if (!board) return;
-  const id = board.mazeId;
+async function copyText(text, label) {
   try {
-    await navigator.clipboard.writeText(id);
-    showToast(`Copied Maze ID ${id} — share it to compete on this exact maze!`, 'safe', 2800);
+    await navigator.clipboard.writeText(text);
+    showToast(`Copied ${label}: ${text}`, 'safe', 2800);
   } catch {
-    mazeIdInput.focus();
-    mazeIdInput.select();
-    showToast(`Maze ID: ${id} (selected for copy)`, 'safe', 2600);
+    showToast(`${label}: ${text}`, 'safe', 3200);
   }
 }
 
@@ -180,7 +385,6 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
     flags.delete(key);
     newlyRevealed.push(key);
 
-    // Classic Minesweeper 0-cascade (never auto-enters the golden Goal room!)
     if (board.clues.get(key) === 0) {
       const cell = board.cells.get(key);
       for (const nKey of cell.neighbors) {
@@ -199,22 +403,23 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
     }
   }
 
+  updateRaceHUD();
   return newlyRevealed;
 }
 
 function handleRoomClick(cellKey) {
-  if (!board || gameOver || won || startedModalOpen || !cellKey) return;
+  if (!board || gameOver || won || startedModalOpen || raceLockedCountdown || respawning || !cellKey) {
+    return;
+  }
   if (moveSegment && moveSegment.entersUnvisited) return;
 
   const isVis = visited.has(cellKey);
   const isFront = isFrontierCell(cellKey);
-
-  // Ignore clicks on unrevealed deep rooms that cannot be entered yet
   if (!isVis && !isFront) return;
 
   if (flags.has(cellKey)) {
     sfx.playBlocked();
-    showToast('Room is locked with a Bomb Flag! Right-click to unflag first.', 'warn', 2400);
+    showToast('Room is locked with a Bomb Flag! Right-click or press F to unflag first.', 'warn', 2400);
     return;
   }
 
@@ -252,6 +457,15 @@ function beginNextMoveStep() {
   hopParity *= -1;
   sfx.playJump();
 
+  if (raceMode) {
+    raceSession.send({
+      type: 'move',
+      fromKey: currentRoomKey,
+      toKey: nextKey,
+      exploredCount: visited.size,
+    });
+  }
+
   moveSegment = {
     fromKey: currentRoomKey,
     toKey: nextKey,
@@ -272,11 +486,39 @@ function completeMoveStep(seg) {
   if (seg.entersUnvisited) {
     if (board.mines.has(currentRoomKey)) {
       moveQueue = [];
+      myBombsHit++;
+      sfx.playExplosion();
+      scene3d.triggerExplosion(currentRoomKey);
+
+      if (raceMode) {
+        // Race mode: explode, auto-flag the bomb, 2.2s respawn penalty back at START!
+        flags.add(currentRoomKey);
+        respawning = true;
+        raceSession.send({ type: 'bomb', cellKey: currentRoomKey });
+        syncAllVisuals();
+        showToast('BOOM! Exploded — respawning at START in 2 seconds...', 'warn', 2200);
+
+        respawnTimer = setTimeout(() => {
+          if (!raceMode || won || gameOver) return;
+          const startCell = board.cells.get(board.startKey);
+          const ws = hexToWorld(startCell.q, startCell.r);
+          currentRoomKey = board.startKey;
+          piecePos.x = ws.x;
+          piecePos.z = ws.z;
+          pieceYaw = Math.PI / 2;
+          respawning = false;
+          scene3d.respawnPlayer();
+          scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
+          raceSession.send({ type: 'respawn', cellKey: board.startKey });
+          refreshHover();
+        }, 2200);
+        return;
+      }
+
+      // Solo mode: instant death
       gameOver = true;
       detonatedKey = currentRoomKey;
       finishedElapsedSec = (performance.now() - startedAt) / 1000;
-      sfx.playExplosion();
-      scene3d.triggerExplosion(currentRoomKey);
       syncAllVisuals();
       setTimeout(() => {
         if (gameOver) showEndModal(false);
@@ -287,9 +529,29 @@ function completeMoveStep(seg) {
     revealSafeRoom(currentRoomKey);
     syncAllVisuals();
 
+    if (raceMode) {
+      raceSession.send({
+        type: 'move',
+        fromKey: currentRoomKey,
+        toKey: currentRoomKey,
+        exploredCount: visited.size,
+      });
+    }
+
     if (currentRoomKey === board.goalKey) {
       moveQueue = [];
-      triggerVictory();
+      if (raceMode) {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        raceSession.send({
+          type: 'win',
+          elapsedSec: elapsed,
+          roomsCleared: visited.size,
+          bombsHit: myBombsHit,
+        });
+        finishRace(true, elapsed, visited.size, myBombsHit);
+      } else {
+        triggerVictory();
+      }
       return;
     }
   }
@@ -302,7 +564,7 @@ function completeMoveStep(seg) {
 }
 
 function toggleFlag(cellKey) {
-  if (!board || gameOver || won) return;
+  if (!board || gameOver || won || raceLockedCountdown || respawning) return;
   if (visited.has(cellKey)) return;
   if (cellKey === board.goalKey) return;
   if (!isFrontierCell(cellKey)) return;
@@ -317,6 +579,15 @@ function toggleFlag(cellKey) {
 
   syncAllVisuals();
   refreshHover();
+}
+
+function toggleTransparency() {
+  playerTransparent = scene3d.setPlayerTransparency(!playerTransparent);
+  showToast(
+    `Player Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
+    '',
+    2000
+  );
 }
 
 function setControlsExpanded(next) {
@@ -335,20 +606,67 @@ function triggerVictory() {
   showEndModal(true);
 }
 
+function finishRace(youWon, winnerElapsedSec, winnerRooms, winnerBombs) {
+  if (won || gameOver) return;
+  clearTimers();
+  won = youWon;
+  gameOver = !youWon;
+  finishedElapsedSec = (performance.now() - startedAt) / 1000;
+  if (youWon) sfx.playVictory();
+  else sfx.playBlocked();
+  syncAllVisuals();
+
+  btnRematch.classList.remove('hidden');
+  btnRetrySame.classList.add('hidden');
+  btnPlayAgain.textContent = 'Exit to Solo';
+
+  if (youWon) {
+    endBadge.textContent = '🏆 RACE VICTORY';
+    endBadge.className = 'modal-badge victory';
+    endTitle.textContent = 'You Won the Race!';
+    endDesc.textContent = `You reached EXIT first on Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}!`;
+  } else {
+    endBadge.textContent = '⚔ RACE FINISHED';
+    endBadge.className = 'modal-badge danger';
+    endTitle.textContent = 'Rival Reached EXIT First!';
+    endDesc.textContent = `Your rival finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
+  }
+
+  endStats.innerHTML = `
+    <div class="stat-box">
+      <span class="stat-label">WINNING TIME</span>
+      <span class="stat-val">${formatTime(winnerElapsedSec)}</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-label">MAZE ID</span>
+      <span class="stat-val">${board.mazeId}</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-label">YOUR BOMBS HIT</span>
+      <span class="stat-val">${myBombsHit}</span>
+    </div>
+  `;
+  overlayEnd.classList.remove('hidden');
+}
+
 function showEndModal(isVictory) {
+  btnRematch.classList.add('hidden');
+  btnRetrySame.classList.remove('hidden');
+  btnPlayAgain.textContent = 'New Maze';
+
   const safeTotal = board.cells.size - board.mines.size;
   if (isVictory) {
     endBadge.textContent = '★ ESCAPED';
     endBadge.className = 'modal-badge victory';
     endTitle.textContent = 'Honeycomb Escaped!';
     endDesc.textContent =
-      'You guided your piece from Start to the golden Exit without triggering a single bomb.';
+      'You jumped from START to EXIT without landing on a single bomb.';
   } else {
     endBadge.textContent = '✹ DETONATED';
     endBadge.className = 'modal-badge danger';
     endTitle.textContent = 'Bomb Triggered!';
     endDesc.textContent =
-      'Your explorer stepped into a chamber hiding a bomb. Inspect the board to see every bomb location.';
+      'Your explorer landed on a hidden bomb and exploded. Inspect the board to see every bomb location.';
   }
 
   endStats.innerHTML = `
@@ -379,7 +697,7 @@ function syncAllVisuals() {
 }
 
 function refreshHover() {
-  if (!board || startedModalOpen || gameOver || won || pointerDown) {
+  if (!board || startedModalOpen || !overlayRace.classList.contains('hidden') || gameOver || won || pointerDown || raceLockedCountdown || respawning) {
     scene3d.setHoverHex(null, null);
     hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
@@ -397,7 +715,6 @@ function refreshHover() {
   const isVis = visited.has(picked);
   const isFront = isFrontierCell(picked);
 
-  // Do NOT highlight unrevealed rooms the player cannot go to yet!
   if (!isVis && !isFront) {
     scene3d.setHoverHex(null, null);
     hoverStatusEl.classList.add('hidden');
@@ -432,10 +749,19 @@ function refreshHover() {
     hoverStatusEl.textContent =
       picked === currentRoomKey
         ? `Your Explorer is here (${clue} adjacent bomb${clue === 1 ? '' : 's'})`
-        : `Safe Chamber (${clue} adjacent bomb${clue === 1 ? '' : 's'}) — Click to Move Here`;
+        : `Safe Chamber (${clue} adjacent bomb${clue === 1 ? '' : 's'}) — Click to Jump Here`;
   }
 
   scene3d.setHoverHex(picked, status);
+}
+
+function openRaceLobby() {
+  startedModalOpen = false;
+  overlayStart.classList.add('hidden');
+  overlayEnd.classList.add('hidden');
+  const diff = DIFFICULTIES[diffSelect.value] || DIFFICULTIES.medium;
+  raceHostSizeEl.textContent = diff.label;
+  overlayRace.classList.remove('hidden');
 }
 
 // --- Event Listeners ---
@@ -445,9 +771,76 @@ btnPlay.addEventListener('click', () => {
   overlayStart.classList.add('hidden');
 });
 
-btnNew.addEventListener('click', () => startNewGame(diffSelect.value));
-diffSelect.addEventListener('change', () => startNewGame(diffSelect.value));
-btnCopyId.addEventListener('click', () => copyCurrentMazeId());
+btnStartRace.addEventListener('click', () => openRaceLobby());
+btnRace.addEventListener('click', () => openRaceLobby());
+btnCloseRace.addEventListener('click', () => {
+  overlayRace.classList.add('hidden');
+  if (!raceMode && raceSession.role) {
+    raceSession.disconnect();
+    hostRoomPanel.classList.add('hidden');
+    raceLobbyStatus.classList.add('hidden');
+  }
+});
+
+btnHostRace.addEventListener('click', () => {
+  const code = raceSession.host();
+  hostRoomCodeEl.textContent = code;
+  hostRoomPanel.classList.remove('hidden');
+});
+
+btnCopyRoomCode.addEventListener('click', () => {
+  if (raceSession.roomCode) {
+    copyText(raceSession.roomCode, 'Room Code');
+  }
+});
+
+btnCopyInviteLink.addEventListener('click', () => {
+  if (raceSession.roomCode) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('maze');
+    url.searchParams.set('race', raceSession.roomCode);
+    copyText(url.toString(), 'Invite Link');
+  }
+});
+
+btnJoinRace.addEventListener('click', () => {
+  raceSession.join(joinRoomInput.value);
+});
+
+joinRoomInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    raceSession.join(joinRoomInput.value);
+  }
+});
+
+btnLeaveRace.addEventListener('click', () => {
+  leaveRaceMode(true);
+  startNewGame(diffSelect.value);
+  showToast('Left 2-Player Race. Back in Solo mode.', '', 2400);
+});
+
+btnRematch.addEventListener('click', () => {
+  if (!raceMode || !raceSession.connected) {
+    leaveRaceMode(true);
+    startNewGame(diffSelect.value);
+    return;
+  }
+  const difficultyId = board.difficulty.id;
+  const seed = randomMazeSeed();
+  raceSession.send({ type: 'start', difficultyId, seed });
+  beginSyncedRace(difficultyId, seed);
+});
+
+btnNew.addEventListener('click', () => {
+  if (!raceMode) startNewGame(diffSelect.value);
+});
+diffSelect.addEventListener('change', () => {
+  if (!raceMode) startNewGame(diffSelect.value);
+});
+btnCopyId.addEventListener('click', () => {
+  if (board) copyText(board.mazeId, 'Maze ID');
+});
 btnLoadId.addEventListener('click', () => loadMazeFromInput());
 mazeIdInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -464,9 +857,14 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = muted ? '🔇' : '🔊';
 });
 
-btnEndCopyId.addEventListener('click', () => copyCurrentMazeId());
+btnEndCopyId.addEventListener('click', () => {
+  if (board) copyText(board.mazeId, 'Maze ID');
+});
 btnRetrySame.addEventListener('click', () => startNewGame(board.difficulty.id, board.seed));
-btnPlayAgain.addEventListener('click', () => startNewGame(diffSelect.value));
+btnPlayAgain.addEventListener('click', () => {
+  if (raceMode) leaveRaceMode(true);
+  startNewGame(diffSelect.value);
+});
 
 btnInspect.addEventListener('click', () => {
   overlayEnd.classList.add('hidden');
@@ -474,14 +872,20 @@ btnInspect.addEventListener('click', () => {
   inspectStatus.textContent = won ? 'Inspecting escaped honeycomb' : 'Inspecting detonated honeycomb';
 });
 
-btnInspectRetry.addEventListener('click', () => startNewGame(board.difficulty.id, board.seed));
-btnInspectNew.addEventListener('click', () => startNewGame(diffSelect.value));
+btnInspectRetry.addEventListener('click', () => {
+  if (raceMode) leaveRaceMode(true);
+  startNewGame(board.difficulty.id, board.seed);
+});
+btnInspectNew.addEventListener('click', () => {
+  if (raceMode) leaveRaceMode(true);
+  startNewGame(diffSelect.value);
+});
 
 // Mouse & Wheel Point-and-Click + Orbit/Pan/Zoom
 viewport.addEventListener('contextmenu', (e) => e.preventDefault());
 
 viewport.addEventListener('mousedown', (e) => {
-  if (startedModalOpen) return;
+  if (startedModalOpen || !overlayRace.classList.contains('hidden')) return;
   pointerDown = true;
   pointerButton = e.button;
   pointerStartX = e.clientX;
@@ -527,7 +931,7 @@ window.addEventListener('mouseup', (e) => {
   draggedCamera = false;
   viewport.classList.remove('dragging');
 
-  if (!wasDragged && !startedModalOpen && !gameOver && !won) {
+  if (!wasDragged && !startedModalOpen && !gameOver && !won && overlayRace.classList.contains('hidden')) {
     const clickedKey = scene3d.pickHexAtClientPos(e.clientX, e.clientY);
     if (clickedKey) {
       if (btn === 0) {
@@ -543,7 +947,7 @@ window.addEventListener('mouseup', (e) => {
 viewport.addEventListener(
   'wheel',
   (e) => {
-    if (startedModalOpen) return;
+    if (startedModalOpen || !overlayRace.classList.contains('hidden')) return;
     e.preventDefault();
     scene3d.zoomCamera(Math.sign(e.deltaY) * 4.2);
   },
@@ -563,6 +967,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (!overlayRace.classList.contains('hidden')) {
+    if (code === 'Escape') btnCloseRace.click();
+    return;
+  }
+
   keysHeld.add(code);
 
   if (code === 'KeyF') {
@@ -570,10 +979,12 @@ window.addEventListener('keydown', (e) => {
       const targetKey = scene3d.pickHexAtClientPos(lastClientX, lastClientY);
       if (targetKey) toggleFlag(targetKey);
     }
+  } else if (code === 'KeyT') {
+    toggleTransparency();
   } else if (code === 'KeyC') {
     scene3d.resetCamera({ instant: false });
   } else if (code === 'KeyR') {
-    startNewGame(diffSelect.value);
+    if (!raceMode) startNewGame(diffSelect.value);
   } else if (code === 'KeyK' || e.key === '?') {
     setControlsExpanded(!controlsExpanded);
   } else if (code === 'Escape' && controlsExpanded) {
@@ -601,7 +1012,7 @@ function animate(now) {
   prevTime = now;
   const elapsed = now / 1000;
 
-  if (!startedModalOpen) {
+  if (!startedModalOpen && overlayRace.classList.contains('hidden')) {
     if (keysHeld.has('KeyQ') || keysHeld.has('ArrowLeft')) {
       scene3d.orbitCamera(1.8 * dt, 0);
     }
@@ -610,6 +1021,7 @@ function animate(now) {
     }
   }
 
+  // Local player jump arc
   let isJumping = false;
   let jumpProgress = 0;
   if (moveSegment && !gameOver && !won) {
@@ -632,29 +1044,83 @@ function animate(now) {
     } else {
       const t = moveSegment.progress;
       jumpProgress = t;
-      // Smooth horizontal glide + high parabolic jump arc cleanly clearing the 2.4m walls!
       const smooth = t * t * (3 - 2 * t);
-      const jumpPeak = 4.1;
-      const jumpY = Math.sin(Math.PI * t) * jumpPeak;
+      const jumpY = Math.sin(Math.PI * t) * 4.1;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;
       scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, jumpY);
     }
   }
 
-  if (board && !startedModalOpen && !gameOver && !won) {
+  // Rival player jump arc (in 2-Player Race mode)
+  let rivalJumping = false;
+  let rivalJumpProgress = 0;
+  if (rivalSegment && raceMode) {
+    rivalJumping = true;
+    rivalSegment.progress += dt * 3.4;
+
+    const dx = rivalSegment.toPos.x - rivalSegment.fromPos.x;
+    const dz = rivalSegment.toPos.z - rivalSegment.fromPos.z;
+    if (Math.hypot(dx, dz) > 0.01) {
+      const targetYaw = Math.atan2(dx, dz);
+      let diff = targetYaw - rivalYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      rivalYaw += diff * Math.min(1, dt * 18);
+    }
+
+    if (rivalSegment.progress >= 1) {
+      rivalRoomKey = rivalSegment.toKey;
+      rivalPos.x = rivalSegment.toPos.x;
+      rivalPos.z = rivalSegment.toPos.z;
+      scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, 0);
+      rivalSegment = null;
+      rivalJumping = false;
+      rivalJumpProgress = 0;
+      if (rivalQueue.length > 0) beginNextRivalJump();
+    } else {
+      const t = rivalSegment.progress;
+      rivalJumpProgress = t;
+      const smooth = t * t * (3 - 2 * t);
+      const jumpY = Math.sin(Math.PI * t) * 4.1;
+      rivalPos.x = rivalSegment.fromPos.x + dx * smooth;
+      rivalPos.z = rivalSegment.fromPos.z + dz * smooth;
+      scene3d.setRivalTransform(rivalPos.x, rivalPos.z, rivalYaw, jumpY);
+    }
+  }
+
+  if (board && !startedModalOpen && !gameOver && !won && !raceLockedCountdown) {
     statTime.textContent = formatTime((now - startedAt) / 1000);
   }
 
-  scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity);
+  scene3d.update(
+    dt,
+    elapsed,
+    isJumping,
+    jumpProgress,
+    hopParity,
+    rivalJumping,
+    rivalJumpProgress,
+    rivalHopParity
+  );
 }
 
-// Boot initial game (supports sharing direct ?maze=M-XXXXXX URL!)
-const initialMazeParam = new URLSearchParams(window.location.search).get('maze');
-const decodedFromUrl = initialMazeParam ? decodeMazeId(initialMazeParam, 'medium') : null;
+// Boot initial game (supports ?race=HEX-XXXX invite links AND ?maze=M-XXXXXX competitive links!)
+const urlParams = new URLSearchParams(window.location.search);
+const raceParam = urlParams.get('race');
+const mazeParam = urlParams.get('maze');
+const decodedFromUrl = mazeParam ? decodeMazeId(mazeParam, 'medium') : null;
+
 if (decodedFromUrl) {
   startNewGame(decodedFromUrl.difficultyId, decodedFromUrl.seed);
 } else {
   startNewGame('medium');
 }
+
+if (raceParam) {
+  openRaceLobby();
+  joinRoomInput.value = raceParam.toUpperCase();
+  raceSession.join(raceParam);
+}
+
 requestAnimationFrame(animate);
