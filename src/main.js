@@ -1,5 +1,5 @@
 import { hexToWorld, shortestExploredPath } from './hex.js';
-import { generateSolvableBoard } from './solver.js';
+import { generateSolvableBoard, decodeMazeId, randomMazeSeed } from './solver.js';
 import { HoneycombScene } from './scene.js';
 import { SoundFX } from './audio.js';
 
@@ -15,12 +15,16 @@ const btnCloseControls = document.getElementById('btn-close-controls');
 const controlsDrawer = document.getElementById('controls-drawer');
 
 const btnRetrySame = document.getElementById('btn-retry-same');
+const btnEndCopyId = document.getElementById('btn-end-copy-id');
 const btnPlayAgain = document.getElementById('btn-play-again');
 const btnInspect = document.getElementById('btn-inspect');
 const btnInspectRetry = document.getElementById('btn-inspect-retry');
 const btnInspectNew = document.getElementById('btn-inspect-new');
 
 const statTime = document.getElementById('stat-time');
+const mazeIdInput = document.getElementById('maze-id-input');
+const btnCopyId = document.getElementById('btn-copy-id');
+const btnLoadId = document.getElementById('btn-load-id');
 const hoverStatusEl = document.getElementById('hover-status');
 const toastEl = document.getElementById('toast');
 
@@ -55,6 +59,7 @@ let pieceYaw = Math.PI / 2;
 let currentRoomKey = null;
 let moveQueue = [];
 let moveSegment = null;
+let hopParity = 1;
 
 // Mouse / camera state
 let pointerDown = false;
@@ -92,8 +97,21 @@ function isFrontierCell(cellKey) {
 }
 
 function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
-  const seed = forcedSeed !== null ? forcedSeed : Math.floor(Math.random() * 1e9);
+  const seed = forcedSeed !== null ? forcedSeed : randomMazeSeed();
   board = generateSolvableBoard(difficultyId, seed);
+
+  // Sync difficulty dropdown, Maze ID input, and URL query parameter (?maze=...)
+  if (diffSelect.value !== board.difficulty.id) {
+    diffSelect.value = board.difficulty.id;
+  }
+  mazeIdInput.value = board.mazeId;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('maze', board.mazeId);
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // Ignore history API restrictions
+  }
 
   visited = new Set();
   flags = new Set();
@@ -122,6 +140,31 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null) {
   inspectBar.classList.add('hidden');
   statTime.textContent = '00:00';
   syncAllVisuals();
+}
+
+function loadMazeFromInput() {
+  const decoded = decodeMazeId(mazeIdInput.value, diffSelect.value);
+  if (!decoded) {
+    showToast('Enter a valid Maze ID (e.g. M-4K9Z2B).', 'warn', 2400);
+    if (board) mazeIdInput.value = board.mazeId;
+    return;
+  }
+  mazeIdInput.blur();
+  startNewGame(decoded.difficultyId, decoded.seed);
+  showToast(`Loaded Maze ${decoded.mazeId} (${board.difficulty.label})`, 'safe', 2400);
+}
+
+async function copyCurrentMazeId() {
+  if (!board) return;
+  const id = board.mazeId;
+  try {
+    await navigator.clipboard.writeText(id);
+    showToast(`Copied Maze ID ${id} — share it to compete on this exact maze!`, 'safe', 2800);
+  } catch {
+    mazeIdInput.focus();
+    mazeIdInput.select();
+    showToast(`Maze ID: ${id} (selected for copy)`, 'safe', 2600);
+  }
 }
 
 function revealSafeRoom(cellKey, { silent = false } = {}) {
@@ -206,6 +249,7 @@ function beginNextMoveStep() {
   const toPos = hexToWorld(toCell.q, toCell.r);
   const entersUnvisited = !visited.has(nextKey);
 
+  hopParity *= -1;
   sfx.playJump();
 
   moveSegment = {
@@ -313,6 +357,10 @@ function showEndModal(isVictory) {
       <span class="stat-val">${formatTime(finishedElapsedSec)}</span>
     </div>
     <div class="stat-box">
+      <span class="stat-label">MAZE ID</span>
+      <span class="stat-val">${board.mazeId}</span>
+    </div>
+    <div class="stat-box">
       <span class="stat-label">ROOMS CLEARED</span>
       <span class="stat-val">${visited.size} / ${safeTotal}</span>
     </div>
@@ -399,6 +447,14 @@ btnPlay.addEventListener('click', () => {
 
 btnNew.addEventListener('click', () => startNewGame(diffSelect.value));
 diffSelect.addEventListener('change', () => startNewGame(diffSelect.value));
+btnCopyId.addEventListener('click', () => copyCurrentMazeId());
+btnLoadId.addEventListener('click', () => loadMazeFromInput());
+mazeIdInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    loadMazeFromInput();
+  }
+});
 btnRecenter.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
 btnToggleControls.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
 btnCloseControls.addEventListener('click', () => setControlsExpanded(false));
@@ -408,6 +464,7 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = muted ? '🔇' : '🔊';
 });
 
+btnEndCopyId.addEventListener('click', () => copyCurrentMazeId());
 btnRetrySame.addEventListener('click', () => startNewGame(board.difficulty.id, board.seed));
 btnPlayAgain.addEventListener('click', () => startNewGame(diffSelect.value));
 
@@ -589,9 +646,15 @@ function animate(now) {
     statTime.textContent = formatTime((now - startedAt) / 1000);
   }
 
-  scene3d.update(dt, elapsed, isJumping, jumpProgress);
+  scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity);
 }
 
-// Boot initial game
-startNewGame('medium');
+// Boot initial game (supports sharing direct ?maze=M-XXXXXX URL!)
+const initialMazeParam = new URLSearchParams(window.location.search).get('maze');
+const decodedFromUrl = initialMazeParam ? decodeMazeId(initialMazeParam, 'medium') : null;
+if (decodedFromUrl) {
+  startNewGame(decodedFromUrl.difficultyId, decodedFromUrl.seed);
+} else {
+  startNewGame('medium');
+}
 requestAnimationFrame(animate);

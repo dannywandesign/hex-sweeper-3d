@@ -63,6 +63,25 @@
         <span class="stat-label">TIME</span>
         <span id="stat-time" class="time-val">00:00</span>
       </div>
+
+      <div class="maze-id-card">
+        <div class="maze-id-header">
+          <span class="stat-label">MAZE ID</span>
+          <button id="btn-copy-id" class="btn-mini" title="Copy Maze ID to share &amp; compete">Copy ID</button>
+        </div>
+        <div class="maze-id-row">
+          <input
+            id="maze-id-input"
+            type="text"
+            class="maze-id-input"
+            placeholder="e.g. M-4K9Z2B"
+            aria-label="Enter Maze ID"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <button id="btn-load-id" class="btn btn-icon" title="Load this Maze ID">Go</button>
+        </div>
+      </div>
     </aside>
 
     <!-- Top-Right HUD: Clean Minimal Controls -->
@@ -148,7 +167,8 @@
         <p id="end-desc" class="modal-desc"></p>
         <div id="end-stats" class="end-stats"></div>
         <div class="modal-actions">
-          <button id="btn-retry-same" class="btn btn-secondary">Retry Same Maze</button>
+          <button id="btn-end-copy-id" class="btn btn-secondary">Copy Maze ID</button>
+          <button id="btn-retry-same" class="btn btn-secondary">Retry Same</button>
           <button id="btn-play-again" class="btn btn-primary btn-lg">New Maze</button>
           <button id="btn-inspect" class="btn btn-ghost">Inspect Board</button>
         </div>

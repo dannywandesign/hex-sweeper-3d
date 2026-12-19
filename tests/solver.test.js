@@ -15,6 +15,8 @@ import {
   generateSolvableBoard,
   solveLogically,
   getLogicalHint,
+  encodeMazeId,
+  decodeMazeId,
 } from '../src/solver.js';
 
 test('hex grid size and round-trip world coordinates', () => {
@@ -132,4 +134,22 @@ test('shortestExploredPath routes character only through visited rooms to fronti
   // Unreachable deep target not adjacent to visited
   const unreachable = shortestExploredPath(grid, visited, '-3,0', '2,0');
   assert.equal(unreachable, null);
+});
+
+test('Maze ID encodes difficulty + seed and reproduces identical boards deterministically', () => {
+  for (const diffId of Object.keys(DIFFICULTIES)) {
+    const original = generateSolvableBoard(diffId, 987654);
+    const id = encodeMazeId(diffId, original.seed);
+    assert.equal(original.mazeId, id);
+
+    // Decode from lowercase/messy input with a DIFFERENT fallback difficulty -> prefix must win!
+    const decoded = decodeMazeId(`  ${id.toLowerCase()}  `, 'small');
+    assert.equal(decoded.difficultyId, diffId);
+    assert.equal(decoded.seed, original.seed);
+    assert.equal(decoded.mazeId, id);
+
+    const reproduced = generateSolvableBoard(decoded.difficultyId, decoded.seed);
+    assert.deepEqual([...reproduced.mines].sort(), [...original.mines].sort());
+    assert.equal(reproduced.mazeId, original.mazeId);
+  }
 });

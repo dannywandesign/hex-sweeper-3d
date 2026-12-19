@@ -367,14 +367,15 @@ export class HoneycombScene {
   _createCharacterPiece() {
     const group = new THREE.Group();
 
-    const haloGeo = new THREE.RingGeometry(0.68, 0.96, 24);
+    // Subtle ground ring beneath the character's feet (helps visibility from bird's-eye view)
+    const haloGeo = new THREE.RingGeometry(0.62, 0.88, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
         color: '#22d3ee',
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.78,
         side: THREE.DoubleSide,
       })
     );
@@ -383,69 +384,136 @@ export class HoneycombScene {
 
     const bodyGroup = new THREE.Group();
 
-    const baseMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.42, 0.56, 0.34, 12),
-      new THREE.MeshStandardMaterial({
-        color: '#0f172a',
-        emissive: '#0284c7',
-        emissiveIntensity: 0.55,
-        roughness: 0.3,
-        metalness: 0.7,
-      })
-    );
-    baseMesh.position.y = 0.22;
-    bodyGroup.add(baseMesh);
+    // Materials for stylized low-poly human
+    const matSkin = new THREE.MeshStandardMaterial({
+      color: '#f5cba7',
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    const matHair = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.7,
+      metalness: 0.1,
+    });
+    const matJacket = new THREE.MeshStandardMaterial({
+      color: '#0ea5e9',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.25,
+      roughness: 0.45,
+      metalness: 0.15,
+    });
+    const matPants = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.65,
+      metalness: 0.1,
+    });
+    const matShoe = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.4,
+      metalness: 0.1,
+    });
+    const matPack = new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.55,
+      metalness: 0.2,
+    });
+    const matEye = new THREE.MeshBasicMaterial({ color: '#0f172a' });
 
-    const torsoMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.5, 1.15, 10),
-      new THREE.MeshStandardMaterial({
-        color: '#e2e8f0',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.22,
-        roughness: 0.28,
-        metalness: 0.45,
-      })
-    );
-    torsoMesh.position.y = 0.96;
-    bodyGroup.add(torsoMesh);
+    // Articulated Legs (pivoted at hips y = 0.92)
+    function makeLeg(sideX) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sideX, 0.92, 0);
 
-    const collarMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.35, 0.08, 10, 20),
-      new THREE.MeshBasicMaterial({ color: '#22d3ee' })
-    );
-    collarMesh.rotation.x = Math.PI / 2;
-    collarMesh.position.y = 1.48;
-    bodyGroup.add(collarMesh);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.74, 0.28), matPants);
+      leg.position.y = -0.37;
+      pivot.add(leg);
 
-    const headMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.36, 18, 14),
-      new THREE.MeshStandardMaterial({
-        color: '#f8fafc',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.35,
-        roughness: 0.2,
-        metalness: 0.4,
-      })
-    );
-    headMesh.position.y = 1.88;
-    bodyGroup.add(headMesh);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.42), matShoe);
+      shoe.position.set(0, -0.82, 0.07);
+      pivot.add(shoe);
 
-    const visorMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.16, 0.22),
-      new THREE.MeshBasicMaterial({ color: '#00f5ff' })
-    );
-    visorMesh.position.set(0, 1.9, 0.25);
-    bodyGroup.add(visorMesh);
+      return pivot;
+    }
 
-    const beaconMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.24, 0),
-      new THREE.MeshBasicMaterial({ color: '#67e8f9' })
+    const leftLegPivot = makeLeg(-0.2);
+    const rightLegPivot = makeLeg(0.2);
+    bodyGroup.add(leftLegPivot, rightLegPivot);
+
+    // Torso (explorer jacket)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.86, 0.44), matJacket);
+    torso.position.y = 1.35;
+    bodyGroup.add(torso);
+
+    // Small backpack on back (-Z) with cyan reflector strip
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.24), matPack);
+    pack.position.set(0, 1.38, -0.32);
+    bodyGroup.add(pack);
+
+    const packStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.1, 0.04),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
     );
-    beaconMesh.position.y = 2.85;
-    bodyGroup.add(beaconMesh);
+    packStrip.position.set(0, 1.44, -0.44);
+    bodyGroup.add(packStrip);
+
+    // Articulated Arms (pivoted at shoulders y = 1.70)
+    function makeArm(sideX) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sideX, 1.7, 0);
+
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.24), matJacket);
+      sleeve.position.y = -0.28;
+      pivot.add(sleeve);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), matSkin);
+      hand.position.y = -0.64;
+      pivot.add(hand);
+
+      return pivot;
+    }
+
+    const leftArmPivot = makeArm(-0.52);
+    const rightArmPivot = makeArm(0.52);
+    bodyGroup.add(leftArmPivot, rightArmPivot);
+
+    // Neck + Head
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 10), matSkin);
+    neck.position.y = 1.84;
+    bodyGroup.add(neck);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), matSkin);
+    head.position.y = 2.18;
+    bodyGroup.add(head);
+
+    // Hair cap (top & back of head so head clearly reads as a human from bird's-eye view!)
+    const hairTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      matHair
+    );
+    hairTop.position.set(0, 2.21, -0.02);
+    bodyGroup.add(hairTop);
+
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.26), matHair);
+    hairBack.position.set(0, 2.12, -0.22);
+    bodyGroup.add(hairBack);
+
+    // Eyes facing forward (+Z)
+    const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
+    const leftEye = new THREE.Mesh(eyeGeo, matEye);
+    leftEye.position.set(-0.12, 2.19, 0.33);
+    const rightEye = new THREE.Mesh(eyeGeo, matEye);
+    rightEye.position.set(0.12, 2.19, 0.33);
+    bodyGroup.add(leftEye, rightEye);
 
     group.add(bodyGroup);
-    group.userData = { bodyGroup, halo, beaconMesh };
+    group.userData = {
+      bodyGroup,
+      halo,
+      leftArmPivot,
+      rightArmPivot,
+      leftLegPivot,
+      rightLegPivot,
+    };
     return group;
   }
 
@@ -960,18 +1028,18 @@ export class HoneycombScene {
     this.boardGroup.add(ringMesh);
     this.shockwaveRing = { mesh: ringMesh, life: 1.0 };
 
-    // 1. Tumbling 3D player character fragments (helmet, armor chunks, cyan visor/beacon shards)
+    // 1. Tumbling 3D player character fragments (jacket, backpack, shoes, sparks)
     const pieceSpecs = [
-      { geo: new THREE.DodecahedronGeometry(0.32, 0), color: '#f8fafc', y: 1.85 },
-      { geo: new THREE.BoxGeometry(0.36, 0.44, 0.26), color: '#e2e8f0', y: 1.1 },
-      { geo: new THREE.BoxGeometry(0.32, 0.38, 0.24), color: '#cbd5e1', y: 0.9 },
-      { geo: new THREE.BoxGeometry(0.34, 0.24, 0.3), color: '#1e293b', y: 0.45 },
-      { geo: new THREE.BoxGeometry(0.34, 0.24, 0.3), color: '#0f172a', y: 0.45 },
-      { geo: new THREE.BoxGeometry(0.32, 0.16, 0.22), color: '#00f5ff', y: 1.9, emissive: true },
-      { geo: new THREE.OctahedronGeometry(0.24, 0), color: '#67e8f9', y: 2.5, emissive: true },
-      { geo: new THREE.TetrahedronGeometry(0.28, 0), color: '#e2e8f0', y: 1.3 },
+      { geo: new THREE.BoxGeometry(0.42, 0.44, 0.3), color: '#0ea5e9', y: 1.4 },
+      { geo: new THREE.BoxGeometry(0.36, 0.38, 0.26), color: '#0284c7', y: 1.2 },
+      { geo: new THREE.BoxGeometry(0.44, 0.42, 0.22), color: '#334155', y: 1.35 },
+      { geo: new THREE.BoxGeometry(0.26, 0.44, 0.26), color: '#1e293b', y: 0.65 },
+      { geo: new THREE.BoxGeometry(0.26, 0.44, 0.26), color: '#1e293b', y: 0.65 },
+      { geo: new THREE.BoxGeometry(0.26, 0.18, 0.36), color: '#f8fafc', y: 0.25 },
+      { geo: new THREE.BoxGeometry(0.26, 0.18, 0.36), color: '#f8fafc', y: 0.25 },
+      { geo: new THREE.SphereGeometry(0.26, 10, 8), color: '#f5cba7', y: 2.1 },
       { geo: new THREE.TetrahedronGeometry(0.26, 0), color: '#38bdf8', y: 1.5, emissive: true },
-      { geo: new THREE.TetrahedronGeometry(0.26, 0), color: '#f8fafc', y: 1.2 },
+      { geo: new THREE.TetrahedronGeometry(0.24, 0), color: '#fbbf24', y: 1.6, emissive: true },
     ];
 
     for (const spec of pieceSpecs) {
@@ -1036,31 +1104,53 @@ export class HoneycombScene {
     }
   }
 
-  update(dt, elapsed, isJumping = false, jumpProgress = 0) {
-    // Animate character jump arc (with crisp launch stretch & ground halo depth cue) or gentle idle hover
+  update(dt, elapsed, isJumping = false, jumpProgress = 0, hopParity = 1) {
+    // Animate articulated human limbs during jump arc or idle breathing
     if (this.character && this.character.userData) {
-      const { bodyGroup, halo, beaconMesh } = this.character.userData;
+      const {
+        bodyGroup,
+        halo,
+        leftArmPivot,
+        rightArmPivot,
+        leftLegPivot,
+        rightLegPivot,
+      } = this.character.userData;
+
       if (isJumping) {
         const y = this.characterJumpHeight;
+        const arc = Math.sin(jumpProgress * Math.PI);
         bodyGroup.position.y = y;
-        // Subtle squash-and-stretch during jump arc
-        const stretch = 1 + Math.sin(jumpProgress * Math.PI) * 0.14 - (jumpProgress > 0.88 ? 0.1 : 0);
-        const inv = 1 / Math.sqrt(Math.max(0.7, stretch));
-        bodyGroup.scale.set(inv, stretch, inv);
+        bodyGroup.rotation.x = arc * 0.24; // dynamic forward lean into jump
 
-        // Ground halo tracks below on the floor, shrinking gently at peak height for crisp 3D depth
+        // Arms swing up & outward during leap
+        leftArmPivot.rotation.x = -arc * 1.35 * hopParity - arc * 0.45;
+        rightArmPivot.rotation.x = arc * 1.15 * hopParity - arc * 0.45;
+        leftArmPivot.rotation.z = -arc * 0.28;
+        rightArmPivot.rotation.z = arc * 0.28;
+
+        // Legs scissor into mid-air running stride
+        leftLegPivot.rotation.x = -arc * 0.95 * hopParity;
+        rightLegPivot.rotation.x = arc * 0.95 * hopParity;
+
         const heightFactor = Math.max(0.35, 1 - y * 0.14);
         halo.scale.set(heightFactor, heightFactor, 1);
-        halo.material.opacity = 0.85 * heightFactor;
+        halo.material.opacity = 0.78 * heightFactor;
       } else {
-        bodyGroup.position.y = Math.sin(elapsed * 3.2) * 0.08;
-        bodyGroup.scale.set(1, 1, 1);
-        const haloScale = 1 + Math.sin(elapsed * 4) * 0.08;
+        const breathe = Math.sin(elapsed * 2.8);
+        bodyGroup.position.y = Math.max(0, breathe) * 0.04;
+        bodyGroup.rotation.x = 0;
+
+        leftArmPivot.rotation.x = breathe * 0.06;
+        rightArmPivot.rotation.x = -breathe * 0.06;
+        leftArmPivot.rotation.z = -0.08;
+        rightArmPivot.rotation.z = 0.08;
+        leftLegPivot.rotation.x = 0;
+        rightLegPivot.rotation.x = 0;
+
+        const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.06;
         halo.scale.set(haloScale, haloScale, 1);
-        halo.material.opacity = 0.85;
+        halo.material.opacity = 0.78;
       }
-      beaconMesh.rotation.y += dt * 2.4;
-      beaconMesh.position.y = 2.85 + Math.sin(elapsed * 4.5) * 0.12;
     }
 
     // Subtle pulse on hover ring

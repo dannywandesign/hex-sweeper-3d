@@ -35,6 +35,73 @@ export const DIFFICULTIES = {
   },
 };
 
+const DIFF_TO_PREFIX = {
+  small: 'S',
+  medium: 'M',
+  large: 'L',
+  honeycomb: 'H',
+};
+
+const PREFIX_TO_DIFF = {
+  S: 'small',
+  M: 'medium',
+  L: 'large',
+  H: 'honeycomb',
+};
+
+const MAX_CODE_SEED = 36 ** 6; // 2,176,782,336 -> fits cleanly in 6 base-36 chars
+
+export function randomMazeSeed() {
+  return Math.floor(Math.random() * MAX_CODE_SEED);
+}
+
+export function encodeMazeId(difficultyId, seed) {
+  const prefix = DIFF_TO_PREFIX[difficultyId] || 'M';
+  const normalized = ((seed >>> 0) % MAX_CODE_SEED);
+  const code = normalized.toString(36).toUpperCase().padStart(6, '0');
+  return `${prefix}-${code}`;
+}
+
+function hashStringToSeed(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h % MAX_CODE_SEED;
+}
+
+/**
+ * Parses a user-entered Maze ID like "M-4K9Z2B", "h-7x3p1q", or a custom word/number.
+ * Returns { difficultyId, seed, mazeId } or null if empty.
+ */
+export function decodeMazeId(rawInput, fallbackDifficultyId = 'medium') {
+  const cleaned = String(rawInput || '').trim().toUpperCase();
+  if (!cleaned) return null;
+
+  let difficultyId = DIFFICULTIES[fallbackDifficultyId] ? fallbackDifficultyId : 'medium';
+  let body = cleaned;
+
+  const prefixed = cleaned.match(/^([SMLH])[-_\s]?([A-Z0-9]+)$/);
+  if (prefixed && PREFIX_TO_DIFF[prefixed[1]]) {
+    difficultyId = PREFIX_TO_DIFF[prefixed[1]];
+    body = prefixed[2];
+  }
+
+  let seed;
+  if (/^[0-9A-Z]{1,6}$/.test(body)) {
+    seed = parseInt(body, 36) % MAX_CODE_SEED;
+  } else {
+    seed = hashStringToSeed(body);
+  }
+
+  return {
+    difficultyId,
+    seed,
+    mazeId: encodeMazeId(difficultyId, seed),
+  };
+}
+
 // Seedable PRNG (Mulberry32) so puzzles are reproducible by seed
 export function createRng(seed) {
   let a = seed >>> 0;
@@ -377,9 +444,11 @@ function shuffle(arr, rng) {
  * Generates a guaranteed logically solvable hex minesweeper board from startKey to goalKey.
  * Uses randomized candidate placement + greedy fallback if needed, always verifying with solveLogically.
  */
-export function generateSolvableBoard(difficultyId = 'medium', seed = Date.now()) {
+export function generateSolvableBoard(difficultyId = 'medium', seed = randomMazeSeed()) {
   const config = DIFFICULTIES[difficultyId] || DIFFICULTIES.medium;
-  const rng = createRng(seed);
+  const normalizedSeed = ((seed >>> 0) % MAX_CODE_SEED);
+  const mazeId = encodeMazeId(config.id, normalizedSeed);
+  const rng = createRng(normalizedSeed);
   const cells = createHexGrid(config.radius);
   const startKey = hexKey(-config.radius, 0);
   const goalKey = hexKey(config.radius, 0);
@@ -407,7 +476,8 @@ export function generateSolvableBoard(difficultyId = 'medium', seed = Date.now()
         (path ? path.length * 2 : 0);
 
       const boardObj = {
-        seed,
+        seed: normalizedSeed,
+        mazeId,
         difficulty: config,
         radius: config.radius,
         cells,
@@ -466,7 +536,8 @@ export function generateSolvableBoard(difficultyId = 'medium', seed = Date.now()
   const path = shortestSafePath(cells, mines, startKey, goalKey);
 
   return {
-    seed,
+    seed: normalizedSeed,
+    mazeId,
     difficulty: config,
     radius: config.radius,
     cells,
