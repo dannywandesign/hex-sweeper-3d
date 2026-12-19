@@ -6,18 +6,18 @@
     <title>Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper</title>
     <meta
       name="description"
-      content="Play Hex Sweeper 3D free in your browser — a third-person 3D hexagonal Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths and 2-player race mode."
+      content="Play Hex Sweeper 3D free in your browser — a third-person 3D hexagonal Minesweeper maze inspired by the Honeycomb Maze, with guaranteed no-guess logical paths, 2-player online race, and AI opponents."
     />
     <meta
       name="keywords"
-      content="Hex Sweeper 3D, 3D Minesweeper, Honeycomb Maze game, hexagonal minesweeper, multiplayer minesweeper race, browser 3D puzzle game"
+      content="Hex Sweeper 3D, 3D Minesweeper, Honeycomb Maze game, hexagonal minesweeper, multiplayer minesweeper race, AI minesweeper, browser 3D puzzle game"
     />
     <meta name="author" content="dannywandesign" />
     <link rel="canonical" href="https://dannywandesign.github.io/hex-sweeper-3d/" />
     <meta property="og:title" content="Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper" />
     <meta
       property="og:description"
-      content="Jump from START to EXIT across a 3D honeycomb of hexagonal rooms using Minesweeper logic — solo or racing a friend live."
+      content="Jump from START to EXIT across a 3D honeycomb of hexagonal rooms using Minesweeper logic — solo, vs AI, or racing a friend live."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://dannywandesign.github.io/hex-sweeper-3d/" />
@@ -25,7 +25,7 @@
     <meta name="twitter:title" content="Hex Sweeper 3D — 3D Honeycomb Minesweeper" />
     <meta
       name="twitter:description"
-      content="Point-and-click 3D hexagonal Minesweeper with guaranteed no-guess paths and 2-player live race mode."
+      content="Point-and-click 3D hexagonal Minesweeper with guaranteed no-guess paths, 2-player live race, and AI rivals."
     />
     <link
       rel="icon"
@@ -55,6 +55,7 @@
           <option value="medium" selected>Medium (61 Rooms)</option>
           <option value="large">Large (91 Rooms)</option>
           <option value="honeycomb">Honeycomb (127 Rooms)</option>
+          <option value="extreme">Extreme (169 Rooms)</option>
         </select>
         <button id="btn-new" class="btn btn-primary" title="Generate a fresh solvable maze (R)">New</button>
       </div>
@@ -84,7 +85,7 @@
       </div>
     </aside>
 
-    <!-- Top-Center Live 2-Player Race Bar -->
+    <!-- Top-Center Live Race Bar (2P Online or VS AI) -->
     <div id="race-bar" class="race-bar hidden">
       <div class="racer-pill racer-you">
         <i class="racer-dot dot-you"></i>
@@ -94,16 +95,16 @@
       <span class="race-vs">VS</span>
       <div class="racer-pill racer-rival">
         <i class="racer-dot dot-rival"></i>
-        <span>RIVAL</span>
+        <span id="race-rival-label">RIVAL</span>
         <strong id="race-rival-rooms">0</strong>
       </div>
       <button id="btn-leave-race" class="btn btn-ghost btn-xs">Leave</button>
     </div>
 
-    <!-- Top-Right HUD: 2P Race, Reset View & Sound -->
+    <!-- Top-Right HUD: 2P / AI Race, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
-        <button id="btn-race" class="btn btn-race" title="2-Player Live Race Mode">2P Race</button>
+        <button id="btn-race" class="btn btn-race" title="Multiplayer Race / VS AI">Race Mode</button>
         <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
       </div>
@@ -127,14 +128,14 @@
           <div class="drawer-col">
             <h3>Point &amp; Click</h3>
             <div class="kb-row"><kbd>Left-Click</kbd><span>Jump piece to room / open sealed <strong class="c-cyan">?</strong> room</span></div>
-            <div class="kb-row"><kbd>Right-Click</kbd> / <kbd>F</kbd><span>Place or remove red <strong class="c-red">⚑ Bomb Flag</strong> on hovered room</span></div>
+            <div class="kb-row"><kbd>Right-Click</kbd> / <kbd>A</kbd><span>Place or remove red <strong class="c-red">⚑ Bomb Flag</strong> on hovered room</span></div>
             <div class="kb-row"><kbd>Left-Drag</kbd><span>Orbit / tilt 3D camera around maze</span></div>
             <div class="kb-row"><kbd>Right / Mid-Drag</kbd><span>Pan camera across the honeycomb</span></div>
             <div class="kb-row"><kbd>Scroll Wheel</kbd><span>Zoom camera in &amp; out</span></div>
           </div>
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
-            <div class="kb-row"><kbd>F</kbd><span>Flag / unflag the hovered sealed <strong class="c-cyan">?</strong> room</span></div>
+            <div class="kb-row"><kbd>A</kbd><span>Flag / unflag the hovered sealed <strong class="c-cyan">?</strong> room</span></div>
             <div class="kb-row"><kbd>T</kbd><span>Toggle player transparency (see numbers underneath)</span></div>
             <div class="kb-row"><kbd>C</kbd><span>Reset to bird's-eye overhead view</span></div>
             <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate view left / right</span></div>
@@ -149,7 +150,7 @@
       <div id="controls-bar" class="controls-bar">
         <span class="ctrl-item"><kbd>Left-Click</kbd> Jump / Open Room</span>
         <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>Right-Click</kbd> / <kbd>F</kbd> Flag Bomb</span>
+        <span class="ctrl-item"><kbd>Right-Click</kbd> / <kbd>A</kbd> Flag Bomb</span>
         <span class="ctrl-sep">•</span>
         <span class="ctrl-item"><kbd>T</kbd> Transparency</span>
         <span class="ctrl-sep">•</span>
@@ -167,52 +168,74 @@
         <h2>Hex Sweeper 3D</h2>
         <p class="modal-desc">
           Guide your explorer from <strong>START</strong> to <strong>EXIT</strong>
-          by jumping room to room across the honeycomb — solo or racing a friend live.
+          by jumping room to room across the honeycomb — solo, vs AI, or racing a friend live.
         </p>
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Jump:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to jump your piece there over the walls.</li>
           <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
-          <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>F</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to lock it with a red 3D bomb flag. Press <kbd>T</kbd> to toggle character transparency.</li>
+          <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>A</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to lock it with a red 3D bomb flag. Press <kbd>T</kbd> to toggle character transparency.</li>
         </ul>
         <div class="modal-actions">
           <button id="btn-play" class="btn btn-primary btn-lg">Start Navigating</button>
-          <button id="btn-start-race" class="btn btn-race btn-lg">2-Player Race</button>
+          <button id="btn-start-race" class="btn btn-race btn-lg">Race Mode / VS AI</button>
         </div>
       </div>
     </div>
 
-    <!-- 2-Player Race Lobby Modal -->
+    <!-- Tabbed Race Lobby Modal (Host Race | Join Race | VS AI) -->
     <div id="overlay-race" class="modal-backdrop hidden">
       <div class="modal-card modal-wide">
         <div class="drawer-header">
-          <div class="modal-badge">⚔ 2-PLAYER LIVE RACE</div>
+          <div class="modal-badge">⚔ RACE TO EXIT</div>
           <button id="btn-close-race" class="btn btn-icon">Close ✕</button>
         </div>
-        <h2>Race to EXIT</h2>
+        <h2>Multiplayer &amp; AI Race</h2>
         <p class="modal-desc">
-          Both players play the <strong>exact same maze</strong> with their own fog of war. You’ll see your rival
+          Both racers play the <strong>exact same maze</strong> with their own fog of war. You’ll see your opponent
           (<span class="c-coral">coral jacket</span>) jumping live across the honeycomb. First to reach <strong>EXIT</strong> wins!
-          Hitting a bomb explodes you back to <strong>START</strong> with a 2-second penalty.
         </p>
 
-        <div class="race-grid">
-          <div class="race-box">
-            <h3>Host a Race</h3>
-            <p class="race-box-sub">Creates a room using your selected maze size (<strong id="race-host-size">Medium</strong>).</p>
-            <button id="btn-host-race" class="btn btn-primary">Create Race Room</button>
+        <!-- Mode Tabs (hidden while actively hosting so you cannot accidentally join a race) -->
+        <div id="race-tabs" class="race-tabs" role="tablist">
+          <button id="tab-host" class="race-tab active" role="tab" aria-selected="true">Host Race</button>
+          <button id="tab-join" class="race-tab" role="tab" aria-selected="false">Join Race</button>
+          <button id="tab-ai" class="race-tab" role="tab" aria-selected="false">VS AI</button>
+        </div>
 
-            <div id="host-room-panel" class="host-room-panel hidden">
-              <div class="room-code-display" id="host-room-code">HEX-0000</div>
-              <div class="host-copy-row">
-                <button id="btn-copy-room-code" class="btn btn-secondary btn-xs">Copy Code</button>
-                <button id="btn-copy-invite-link" class="btn btn-secondary btn-xs">Copy Invite Link</button>
-              </div>
-            </div>
+        <!-- TAB 1: HOST A RACE -->
+        <div id="panel-host" class="race-panel">
+          <!-- Before creating room -->
+          <div id="host-setup-view" class="race-panel-inner">
+            <label class="field-label" for="race-host-diff-select">Maze Difficulty</label>
+            <select id="race-host-diff-select" aria-label="Host race maze difficulty">
+              <option value="small">Small (37 Rooms)</option>
+              <option value="medium" selected>Medium (61 Rooms)</option>
+              <option value="large">Large (91 Rooms)</option>
+              <option value="honeycomb">Honeycomb (127 Rooms)</option>
+              <option value="extreme">Extreme (169 Rooms)</option>
+            </select>
+            <p class="race-box-sub">Create a live race room and share the code or invite link with Player 2.</p>
+            <button id="btn-host-race" class="btn btn-primary btn-lg">Create Race Room</button>
           </div>
 
-          <div class="race-box">
-            <h3>Join a Race</h3>
-            <p class="race-box-sub">Enter your friend’s Room Code to jump straight into their maze.</p>
+          <!-- Active hosting view (tabs hidden, Back button shown) -->
+          <div id="host-active-view" class="race-panel-inner hidden">
+            <div class="host-active-top">
+              <button id="btn-host-back" class="btn btn-secondary btn-xs">← Back</button>
+              <span id="host-active-diff-badge" class="diff-pill">Medium (61 Rooms)</span>
+            </div>
+            <div class="room-code-display" id="host-room-code">HEX-0000</div>
+            <div class="host-copy-row">
+              <button id="btn-copy-room-code" class="btn btn-secondary">Copy Code</button>
+              <button id="btn-copy-invite-link" class="btn btn-primary">Copy Invite Link</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: JOIN A RACE -->
+        <div id="panel-join" class="race-panel hidden">
+          <div class="race-panel-inner">
+            <label class="field-label" for="join-room-input">Room Code</label>
             <div class="maze-id-row">
               <input
                 id="join-room-input"
@@ -223,8 +246,34 @@
                 spellcheck="false"
                 autocomplete="off"
               />
-              <button id="btn-join-race" class="btn btn-race">Join</button>
+              <button id="btn-join-race" class="btn btn-race">Join Race</button>
             </div>
+            <p class="race-box-sub">Enter the 4-character Room Code from your friend (or open their Invite Link directly).</p>
+          </div>
+        </div>
+
+        <!-- TAB 3: VS AI -->
+        <div id="panel-ai" class="race-panel hidden">
+          <div class="race-panel-inner">
+            <label class="field-label" for="race-ai-diff-select">Maze Difficulty</label>
+            <select id="race-ai-diff-select" aria-label="AI race maze difficulty">
+              <option value="small">Small (37 Rooms)</option>
+              <option value="medium" selected>Medium (61 Rooms)</option>
+              <option value="large">Large (91 Rooms)</option>
+              <option value="honeycomb">Honeycomb (127 Rooms)</option>
+              <option value="extreme">Extreme (169 Rooms)</option>
+            </select>
+
+            <span class="field-label">AI Opponent Difficulty</span>
+            <div class="ai-level-group" role="radiogroup" aria-label="AI opponent difficulty">
+              <button type="button" class="ai-level-btn" data-ai-level="easy">Easy</button>
+              <button type="button" class="ai-level-btn active" data-ai-level="medium">Medium</button>
+              <button type="button" class="ai-level-btn" data-ai-level="hard">Hard</button>
+            </div>
+            <p id="ai-level-desc" class="race-box-sub">
+              <strong>Medium AI:</strong> Smart deduction at a steady pace with rare missteps.
+            </p>
+            <button id="btn-start-ai-race" class="btn btn-race btn-lg">Start VS AI Race</button>
           </div>
         </div>
 

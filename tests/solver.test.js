@@ -18,9 +18,10 @@ import {
   encodeMazeId,
   decodeMazeId,
 } from '../src/solver.js';
+import { AiRival } from '../src/aiRival.js';
 
 test('hex grid size and round-trip world coordinates', () => {
-  const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127 };
+  const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127, 7: 169 };
   for (const [radiusStr, expected] of Object.entries(expectedCounts)) {
     const r = Number(radiusStr);
     const grid = createHexGrid(r);
@@ -152,4 +153,23 @@ test('Maze ID encodes difficulty + seed and reproduces identical boards determin
     assert.deepEqual([...reproduced.mines].sort(), [...original.mines].sort());
     assert.equal(reproduced.mazeId, original.mazeId);
   }
+});
+
+test('Hard AiRival solves guaranteed boards logically from Start to Exit without hitting bombs', () => {
+  const board = generateSolvableBoard('medium', 55555);
+  const ai = new AiRival(board, 'hard');
+  let outcome = null;
+  let steps = 0;
+
+  while (steps < 120) {
+    const move = ai.chooseNextMove();
+    assert.ok(move, 'Hard AI should always find a valid logical move');
+    outcome = ai.applyArrival(move.targetKey);
+    assert.notEqual(outcome, 'bomb', 'Hard AI should never hit a bomb');
+    steps++;
+    if (outcome === 'win') break;
+  }
+
+  assert.equal(outcome, 'win', 'Hard AI should reach EXIT');
+  assert.equal(ai.bombsHit, 0);
 });

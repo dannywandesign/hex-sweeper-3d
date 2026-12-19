@@ -260,7 +260,7 @@ export class HoneycombScene {
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      400
+      500
     );
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -899,10 +899,10 @@ export class HoneycombScene {
     const tanHalfFov = Math.tan(halfFovRad);
     const boardHalfW = (radius * 2 + 1) * HEX_APOTHEM_WORLD;
     const boardHalfH = (radius * 1.5 + 1) * HEX_RADIUS_WORLD;
-    // Bird's-eye overhead framing with generous margin around the full honeycomb
+    // Bird's-eye overhead framing with generous margin around the full honeycomb (supports up to Extreme 169 rooms)
     const distW = (boardHalfW * 1.44) / (tanHalfFov * aspect);
     const distH = (boardHalfH * 1.46) / tanHalfFov;
-    return Math.max(54, Math.min(185, Math.max(distW, distH)));
+    return Math.max(54, Math.min(220, Math.max(distW, distH)));
   }
 
   resetCamera({ instant = false, focusPos = null } = {}) {
@@ -944,7 +944,7 @@ export class HoneycombScene {
   }
 
   zoomCamera(delta) {
-    this.camDistanceDesired = Math.max(18, Math.min(210, this.camDistanceDesired + delta));
+    this.camDistanceDesired = Math.max(18, Math.min(260, this.camDistanceDesired + delta));
   }
 
   pickHexAtClientPos(clientX, clientY) {

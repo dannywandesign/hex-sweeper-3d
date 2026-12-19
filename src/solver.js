@@ -33,6 +33,14 @@ export const DIFFICULTIES = {
     minDeductions: 14,
     minPathLength: 12,
   },
+  extreme: {
+    id: 'extreme',
+    label: 'Extreme (169 Rooms)',
+    radius: 7,
+    mineRatio: 0.29,
+    minDeductions: 20,
+    minPathLength: 14,
+  },
 };
 
 const DIFF_TO_PREFIX = {
@@ -40,6 +48,7 @@ const DIFF_TO_PREFIX = {
   medium: 'M',
   large: 'L',
   honeycomb: 'H',
+  extreme: 'X',
 };
 
 const PREFIX_TO_DIFF = {
@@ -47,6 +56,7 @@ const PREFIX_TO_DIFF = {
   M: 'medium',
   L: 'large',
   H: 'honeycomb',
+  X: 'extreme',
 };
 
 const MAX_CODE_SEED = 36 ** 6; // 2,176,782,336 -> fits cleanly in 6 base-36 chars
@@ -82,7 +92,7 @@ export function decodeMazeId(rawInput, fallbackDifficultyId = 'medium') {
   let difficultyId = DIFFICULTIES[fallbackDifficultyId] ? fallbackDifficultyId : 'medium';
   let body = cleaned;
 
-  const prefixed = cleaned.match(/^([SMLH])[-_\s]?([A-Z0-9]+)$/);
+  const prefixed = cleaned.match(/^([SMLHX])[-_\s]?([A-Z0-9]+)$/);
   if (prefixed && PREFIX_TO_DIFF[prefixed[1]]) {
     difficultyId = PREFIX_TO_DIFF[prefixed[1]];
     body = prefixed[2];
