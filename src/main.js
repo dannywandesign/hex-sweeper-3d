@@ -111,9 +111,12 @@ let moveSegment = null;
 let hopParity = 1;
 let respawning = false;
 let respawnTimer = null;
+let respawnTickTimer = null;
 
 // Anti-copy visual delay (ms) before showing rival/AI board positions
 const RIVAL_VISUAL_DELAY_MS = 4500;
+// Penalty freeze (ms) before restarting back at START after hitting a bomb in Race / VS AI
+const RACE_BOMB_PENALTY_MS = 5000;
 
 // Race state (supports both 'online' 2P and 'ai' opponents!)
 let raceMode = false;
@@ -171,7 +174,7 @@ const raceSession = new RaceSession({
         rivalQueue = [];
         rivalSegment = null;
         scene3d.triggerRivalExplosion(msg.cellKey);
-        showToast('Rival hit a bomb and exploded back to START!', 'safe', 2400);
+        showToast('Rival hit a bomb! 5s penalty before restarting at START.', 'safe', 2800);
       }, RIVAL_VISUAL_DELAY_MS);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
       scheduleDelayedRivalVisual(() => {
@@ -267,6 +270,10 @@ function clearTimers() {
   if (respawnTimer) {
     clearTimeout(respawnTimer);
     respawnTimer = null;
+  }
+  if (respawnTickTimer) {
+    clearInterval(respawnTickTimer);
+    respawnTickTimer = null;
   }
   if (countdownTimer) {
     clearInterval(countdownTimer);
@@ -468,19 +475,23 @@ function scheduleNextAiMove() {
           rivalQueue = [];
           rivalSegment = null;
           scene3d.triggerRivalExplosion(bombedKey);
-          showToast(`${rivalDisplayName()} hit a bomb and exploded back to START!`, 'safe', 2300);
+          showToast(
+            `${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`,
+            'safe',
+            2800
+          );
         }, RIVAL_VISUAL_DELAY_MS);
 
         scheduleDelayedRivalVisual(() => {
           resetRivalToStart();
-        }, RIVAL_VISUAL_DELAY_MS + 2200);
+        }, RIVAL_VISUAL_DELAY_MS + RACE_BOMB_PENALTY_MS);
 
         aiRespawnTimer = setTimeout(() => {
           aiRespawnTimer = null;
           if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
           aiRival.respawnAtStart();
           scheduleNextAiMove();
-        }, 2200);
+        }, RACE_BOMB_PENALTY_MS);
         return;
       }
 
@@ -681,9 +692,33 @@ function completeMoveStep(seg) {
           raceSession.send({ type: 'bomb', cellKey: currentRoomKey });
         }
         syncAllVisuals();
-        showToast('BOOM! Exploded — respawning at START in 2 seconds...', 'warn', 2200);
+
+        let secsLeft = Math.round(RACE_BOMB_PENALTY_MS / 1000);
+        showToast(
+          `BOOM! 5s penalty — restarting at START in ${secsLeft}s...`,
+          'warn',
+          RACE_BOMB_PENALTY_MS + 200
+        );
+        if (respawnTickTimer) clearInterval(respawnTickTimer);
+        respawnTickTimer = setInterval(() => {
+          secsLeft--;
+          if (secsLeft > 0 && respawning && raceMode && !won && !gameOver) {
+            showToast(
+              `BOOM! 5s penalty — restarting at START in ${secsLeft}s...`,
+              'warn',
+              1500
+            );
+          } else {
+            clearInterval(respawnTickTimer);
+            respawnTickTimer = null;
+          }
+        }, 1000);
 
         respawnTimer = setTimeout(() => {
+          if (respawnTickTimer) {
+            clearInterval(respawnTickTimer);
+            respawnTickTimer = null;
+          }
           if (!raceMode || won || gameOver) return;
           const startCell = board.cells.get(board.startKey);
           const ws = hexToWorld(startCell.q, startCell.r);
@@ -697,8 +732,9 @@ function completeMoveStep(seg) {
           if (raceType === 'online') {
             raceSession.send({ type: 'respawn', cellKey: board.startKey });
           }
+          showToast('Back at START — keep racing!', '', 1800);
           refreshHover();
-        }, 2200);
+        }, RACE_BOMB_PENALTY_MS);
         return;
       }
 
