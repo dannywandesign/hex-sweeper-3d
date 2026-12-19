@@ -367,16 +367,17 @@ export class HoneycombScene {
   _createCharacterPiece() {
     const group = new THREE.Group();
 
-    // Subtle ground ring beneath the character's feet (helps visibility from bird's-eye view)
-    const haloGeo = new THREE.RingGeometry(0.62, 0.88, 24);
+    // Subtle ground ring beneath the character's feet (helps visibility without blocking floor numbers)
+    const haloGeo = new THREE.RingGeometry(0.68, 0.9, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
         color: '#22d3ee',
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.45,
         side: THREE.DoubleSide,
+        depthWrite: false,
       })
     );
     halo.position.y = 0.08;
@@ -384,40 +385,57 @@ export class HoneycombScene {
 
     const bodyGroup = new THREE.Group();
 
-    // Materials for stylized low-poly human
+    // Semi-transparent materials so the room's Minesweeper number remains readable right through the character
+    const charOpacity = 0.52;
     const matSkin = new THREE.MeshStandardMaterial({
       color: '#f5cba7',
       roughness: 0.55,
       metalness: 0.05,
+      transparent: true,
+      opacity: charOpacity,
     });
     const matHair = new THREE.MeshStandardMaterial({
       color: '#1e293b',
       roughness: 0.7,
       metalness: 0.1,
+      transparent: true,
+      opacity: charOpacity,
     });
     const matJacket = new THREE.MeshStandardMaterial({
       color: '#0ea5e9',
       emissive: '#0284c7',
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.3,
       roughness: 0.45,
       metalness: 0.15,
+      transparent: true,
+      opacity: charOpacity,
     });
     const matPants = new THREE.MeshStandardMaterial({
       color: '#1e293b',
       roughness: 0.65,
       metalness: 0.1,
+      transparent: true,
+      opacity: charOpacity,
     });
     const matShoe = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       roughness: 0.4,
       metalness: 0.1,
+      transparent: true,
+      opacity: charOpacity,
     });
     const matPack = new THREE.MeshStandardMaterial({
       color: '#334155',
       roughness: 0.55,
       metalness: 0.2,
+      transparent: true,
+      opacity: charOpacity,
     });
-    const matEye = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+    const matEye = new THREE.MeshBasicMaterial({
+      color: '#0f172a',
+      transparent: true,
+      opacity: charOpacity,
+    });
 
     // Articulated Legs (pivoted at hips y = 0.92)
     function makeLeg(sideX) {
@@ -451,7 +469,7 @@ export class HoneycombScene {
 
     const packStrip = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.1, 0.04),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: charOpacity })
     );
     packStrip.position.set(0, 1.44, -0.44);
     bodyGroup.add(packStrip);
@@ -505,6 +523,10 @@ export class HoneycombScene {
     rightEye.position.set(0.12, 2.19, 0.33);
     bodyGroup.add(leftEye, rightEye);
 
+    // Ensure character renders cleanly on top of opaque floor numbers
+    bodyGroup.traverse((obj) => {
+      if (obj.isMesh) obj.renderOrder = 2;
+    });
     group.add(bodyGroup);
     group.userData = {
       bodyGroup,
@@ -1134,7 +1156,7 @@ export class HoneycombScene {
 
         const heightFactor = Math.max(0.35, 1 - y * 0.14);
         halo.scale.set(heightFactor, heightFactor, 1);
-        halo.material.opacity = 0.78 * heightFactor;
+        halo.material.opacity = 0.45 * heightFactor;
       } else {
         const breathe = Math.sin(elapsed * 2.8);
         bodyGroup.position.y = Math.max(0, breathe) * 0.04;
@@ -1149,7 +1171,7 @@ export class HoneycombScene {
 
         const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.06;
         halo.scale.set(haloScale, haloScale, 1);
-        halo.material.opacity = 0.78;
+        halo.material.opacity = 0.45;
       }
     }
 
