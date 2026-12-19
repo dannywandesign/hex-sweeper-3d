@@ -17,6 +17,8 @@ import {
   getLogicalHint,
   encodeMazeId,
   decodeMazeId,
+  computeInitialCascade,
+  requiresOpeningUnknown,
 } from '../src/solver.js';
 import { AiRival } from '../src/aiRival.js';
 
@@ -172,4 +174,30 @@ test('Hard AiRival solves guaranteed boards logically from Start to Exit without
 
   assert.equal(outcome, 'win', 'Hard AI should reach EXIT');
   assert.equal(ai.bombsHit, 0);
+});
+
+test('generated mazes ALWAYS require opening at least one sealed ? room to reach EXIT', () => {
+  for (const diffId of Object.keys(DIFFICULTIES)) {
+    for (let i = 0; i < 30; i++) {
+      const seed = 7000 + i * 137;
+      const board = generateSolvableBoard(diffId, seed);
+      const initialVisited = computeInitialCascade(
+        board.cells,
+        board.clues,
+        board.mines,
+        board.startKey,
+        board.goalKey
+      );
+      assert.equal(
+        initialVisited.has(board.goalKey),
+        false,
+        `${diffId} seed ${seed} should not reveal EXIT immediately`
+      );
+      assert.equal(
+        requiresOpeningUnknown(board.cells, board.clues, board.mines, board.startKey, board.goalKey),
+        true,
+        `${diffId} seed ${seed} must require opening at least one sealed ? room before reaching EXIT`
+      );
+    }
+  }
 });

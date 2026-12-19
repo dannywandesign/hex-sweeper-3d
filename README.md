@@ -7,7 +7,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 ## How It Works
 - **Point & Click Room-to-Room Jumping:** Start at the green-outlined **START** chamber and click any explored room or adjacent `?` chamber to jump your customizable 3D human explorer over the solid hexagonal walls toward **EXIT**.
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
-- **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** with zero forced guesses.
+- **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** that always requires opening at least one `?` room with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Race / VS AI** mode, it triggers a **5-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
 - **Toggleable Character Transparency:** Characters start solid (opaque) — press `T` anytime to turn transparency on or off for all characters so you can read room numbers underneath.
 
@@ -24,7 +24,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 Click **Profile** in the top-right corner to customize and save:
 - **Multiplayer Display Name & Profile Icon** (10 selectable icons shown on the top-right Profile button and in Multiplayer Waiting Rooms)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
-- **6 Background Styles** (`Default` clean minimal view + 5 detailed animated 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost`)
+- **6 Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost`)
 
 ## Competitive Maze IDs
 Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.
@@ -34,7 +34,7 @@ Click **Race Mode** in the top-right corner to race head-to-head on the exact sa
 - **Local Room:** First person in automatically becomes **Host** and enters the Waiting Room; the second player on the same Wi-Fi/device joins automatically. The Host can edit maze difficulty, click **Make Host** to transfer Host control to the other player anytime, and click **Start Race** when ready.
 - **Host / Join (Private Room):** Create a private `HEX-XXXX` Room Code or `?race=...` Invite Link for online peer-to-peer WebRTC play in the same Host-controlled Waiting Room.
 - **VS AI (`Easy` / `Medium` / `Hard`):** Race a Minesweeper-deducing AI opponent with its own fog of war across any difficulty.
-- **Anti-Copy Periodic Teleport:** Every **5–10 seconds**, your opponent teleports to their current room with a pulse ring so you can track their progress without copying their route step-by-step.
+- **Hidden Opponent Boards:** Opponents (both online players and AI) stay hidden from your 3D honeycomb so nobody can copy routes, while the top-center race bar tracks room progress live in real time.
 
 ## Controls
 - **Left-Click** — Jump to an explored room or open an adjacent sealed `?` room

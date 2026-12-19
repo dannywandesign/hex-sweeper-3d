@@ -137,6 +137,44 @@ export function computeClues(cells, mines) {
 }
 
 /**
+ * Simulates the automatic initial 0-clue flood-fill from startKey (identical to revealSafeRoom(startKey)).
+ * Never auto-reveals goalKey.
+ */
+export function computeInitialCascade(cells, clues, mines, startKey, goalKey) {
+  const revealed = new Set();
+  const queue = [startKey];
+
+  while (queue.length > 0) {
+    const key = queue.shift();
+    if (revealed.has(key) || mines.has(key)) continue;
+    revealed.add(key);
+
+    if (clues.get(key) === 0) {
+      const cell = cells.get(key);
+      for (const nKey of cell.neighbors) {
+        if (nKey === goalKey) continue;
+        if (!revealed.has(nKey) && !mines.has(nKey)) {
+          queue.push(nKey);
+        }
+      }
+    }
+  }
+
+  return revealed;
+}
+
+/**
+ * Ensures the player CANNOT walk straight from START to EXIT using only the initial
+ * 0-clue cascade — at least one sealed `?` room must be opened to reach EXIT.
+ */
+export function requiresOpeningUnknown(cells, clues, mines, startKey, goalKey) {
+  const initialVisited = computeInitialCascade(cells, clues, mines, startKey, goalKey);
+  if (initialVisited.has(goalKey)) return false;
+  const goalCell = cells.get(goalKey);
+  return !goalCell.neighbors.some((nKey) => initialVisited.has(nKey));
+}
+
+/**
  * Reachability-aware logical Minesweeper solver.
  * Only reveals rooms that are BOTH proven safe AND adjacent to an already-revealed room.
  * Uses human-friendly rules:
@@ -471,11 +509,17 @@ export function generateSolvableBoard(difficultyId = 'medium', seed = randomMaze
   let bestFallback = null;
 
   // Phase 1: Fast random sampling for organic, varied puzzles
-  const maxRandomAttempts = 220;
+  const maxRandomAttempts = 260;
   for (let attempt = 0; attempt < maxRandomAttempts; attempt++) {
     const shuffled = shuffle([...candidates], rng);
     const mines = new Set(shuffled.slice(0, targetMines));
     const clues = computeClues(cells, mines);
+
+    // Reject trivial boards where the initial 0-cascade already reaches EXIT's neighbors
+    if (!requiresOpeningUnknown(cells, clues, mines, startKey, goalKey)) {
+      continue;
+    }
+
     const result = solveLogically(cells, clues, startKey, goalKey);
 
     if (result.reachedGoal) {
@@ -526,18 +570,34 @@ export function generateSolvableBoard(difficultyId = 'medium', seed = randomMaze
     return bestFallback;
   }
 
-  // Phase 2: Constructive greedy placement — guaranteed to succeed 100% of the time!
-  // Start with an empty board (trivially solvable) and add mines one by one,
-  // keeping each mine ONLY if the board stays logically solvable to goalKey.
-  const mines = new Set();
-  const order = shuffle([...candidates], rng);
-  for (const k of order) {
-    if (mines.size >= targetMines) break;
-    mines.add(k);
-    const clues = computeClues(cells, mines);
-    const result = solveLogically(cells, clues, startKey, goalKey);
-    if (!result.reachedGoal) {
-      mines.delete(k);
+  // Phase 2: Constructive greedy placement — guaranteed to succeed AND require opening >= 1 `?` room!
+  let mines = new Set();
+  const goalCell = cells.get(goalKey);
+  const nearGoalCandidates = candidates.filter((k) => {
+    const c = cells.get(k);
+    return hexDistance(c.q, c.r, goalCell.q, goalCell.r) <= 2;
+  });
+  const otherCandidates = candidates.filter((k) => !nearGoalCandidates.includes(k));
+
+  for (let retry = 0; retry < 12; retry++) {
+    mines = new Set();
+    // Prioritize placing a few mines near EXIT first so the initial 0-cascade stops before EXIT
+    const order = [
+      ...shuffle([...nearGoalCandidates], rng),
+      ...shuffle([...otherCandidates], rng),
+    ];
+    for (const k of order) {
+      if (mines.size >= targetMines) break;
+      mines.add(k);
+      const clues = computeClues(cells, mines);
+      const result = solveLogically(cells, clues, startKey, goalKey);
+      if (!result.reachedGoal) {
+        mines.delete(k);
+      }
+    }
+    const cluesCheck = computeClues(cells, mines);
+    if (requiresOpeningUnknown(cells, cluesCheck, mines, startKey, goalKey)) {
+      break;
     }
   }
 

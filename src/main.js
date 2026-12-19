@@ -12,8 +12,6 @@ const AI_DESC = {
 };
 
 const PROFILE_STORAGE_KEY = 'hexsweeper3d_profile_v1';
-const RIVAL_TELEPORT_MIN_MS = 5000;
-const RIVAL_TELEPORT_MAX_MS = 10000;
 const RACE_BOMB_PENALTY_MS = 5000;
 
 // DOM references
@@ -261,15 +259,11 @@ let aiRival = null;
 let aiThinkTimer = null;
 let aiTravelTimer = null;
 let aiRespawnTimer = null;
-let rivalTeleportTimer = null;
 
 let raceLockedCountdown = false;
 let countdownTimer = null;
 let myBombsHit = 0;
-let rivalLatestRoomKey = null;
-let rivalLatestExploredCount = 0;
 let rivalDisplayedRoomsCount = 0;
-let rivalIsExploded = false;
 let rivalBombsHit = 0;
 
 const raceSession = new RaceSession({
@@ -339,23 +333,16 @@ const raceSession = new RaceSession({
     } else if (msg.type === 'start') {
       beginSyncedRace(msg.difficultyId, msg.seed, 'online');
     } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board) {
-      rivalLatestRoomKey = msg.cellKey;
-      rivalLatestExploredCount = msg.exploredCount ?? rivalLatestExploredCount;
+      rivalDisplayedRoomsCount = msg.exploredCount ?? rivalDisplayedRoomsCount;
+      updateRaceHUD();
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board) {
       rivalBombsHit++;
-      rivalIsExploded = true;
-      rivalLatestRoomKey = board.startKey;
-      scene3d.setRivalVisible(false);
       showToast(`${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`, 'safe', 2800);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
-      rivalIsExploded = false;
-      rivalLatestRoomKey = board.startKey;
-      scene3d.teleportRivalToCell(board.startKey, 0.72);
+      // Opponent remains hidden from your board
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
-      rivalLatestRoomKey = board.goalKey;
-      rivalDisplayedRoomsCount = msg.roomsCleared ?? rivalLatestExploredCount;
+      rivalDisplayedRoomsCount = msg.roomsCleared ?? rivalDisplayedRoomsCount;
       updateRaceHUD();
-      scene3d.teleportRivalToCell(board.goalKey, 0);
       finishRace(false, msg.elapsedSec);
     }
   },
@@ -461,35 +448,9 @@ function clearTimers() {
     clearTimeout(aiRespawnTimer);
     aiRespawnTimer = null;
   }
-  if (rivalTeleportTimer) {
-    clearTimeout(rivalTeleportTimer);
-    rivalTeleportTimer = null;
-  }
   respawning = false;
   raceLockedCountdown = false;
   raceCountdownEl.classList.add('hidden');
-}
-
-function scheduleNextRivalTeleport() {
-  if (rivalTeleportTimer) clearTimeout(rivalTeleportTimer);
-  if (!raceMode || won || gameOver || !board) return;
-
-  const waitMs =
-    RIVAL_TELEPORT_MIN_MS + Math.random() * (RIVAL_TELEPORT_MAX_MS - RIVAL_TELEPORT_MIN_MS);
-
-  rivalTeleportTimer = setTimeout(() => {
-    rivalTeleportTimer = null;
-    if (!raceMode || won || gameOver || !board) return;
-
-    if (!rivalIsExploded && rivalLatestRoomKey) {
-      const offsetZ = rivalLatestRoomKey === board.startKey ? 0.72 : 0;
-      scene3d.teleportRivalToCell(rivalLatestRoomKey, offsetZ);
-      rivalDisplayedRoomsCount = rivalLatestExploredCount;
-      updateRaceHUD();
-    }
-
-    scheduleNextRivalTeleport();
-  }, waitMs);
 }
 
 function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRace = false } = {}) {
@@ -519,7 +480,6 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   detonatedKey = null;
   myBombsHit = 0;
   rivalBombsHit = 0;
-  rivalIsExploded = false;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
@@ -528,22 +488,19 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
   piecePos.x = worldStart.x;
-  piecePos.z = isRace ? worldStart.z - 0.72 : worldStart.z;
+  piecePos.z = worldStart.z;
   pieceYaw = Math.PI / 2;
   currentRoomKey = board.startKey;
-
-  rivalLatestRoomKey = board.startKey;
 
   scene3d.buildBoard(board);
   scene3d.setPlayerTransparency(playerTransparent);
   scene3d.setCharacterAppearance('player', playerProfile);
   applyRivalAppearance();
   scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
-  scene3d.setRivalTransform(worldStart.x, worldStart.z + 0.72, Math.PI / 2, 0);
-  scene3d.setRivalVisible(isRace);
+  // Opponents (online players & AI) stay hidden from your 3D board during races
+  scene3d.setRivalVisible(false);
 
   revealSafeRoom(board.startKey, { silent: true });
-  rivalLatestExploredCount = visited.size;
   rivalDisplayedRoomsCount = visited.size;
 
   overlayEnd.classList.add('hidden');
@@ -581,7 +538,6 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
 
   if (type === 'ai') {
     aiRival = new AiRival(board, selectedAiLevel);
-    rivalLatestExploredCount = aiRival.visited.size;
     rivalDisplayedRoomsCount = aiRival.visited.size;
   } else {
     aiRival = null;
@@ -604,7 +560,6 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
       sfx.playVictory();
       raceLockedCountdown = false;
       startedAt = performance.now();
-      scheduleNextRivalTeleport();
       if (raceType === 'ai' && aiRival) {
         scheduleNextAiMove();
       }
@@ -636,23 +591,17 @@ function scheduleNextAiMove() {
       if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
 
       const outcome = aiRival.applyArrival(move.targetKey);
-      rivalLatestRoomKey = aiRival.currentKey;
-      rivalLatestExploredCount = aiRival.visited.size;
+      rivalDisplayedRoomsCount = aiRival.visited.size;
       rivalBombsHit = aiRival.bombsHit;
+      updateRaceHUD();
 
       if (outcome === 'win') {
         const elapsed = (performance.now() - startedAt) / 1000;
-        rivalDisplayedRoomsCount = aiRival.visited.size;
-        updateRaceHUD();
-        scene3d.teleportRivalToCell(board.goalKey, 0);
         finishRace(false, elapsed);
         return;
       }
 
       if (outcome === 'bomb') {
-        rivalIsExploded = true;
-        rivalLatestRoomKey = board.startKey;
-        scene3d.setRivalVisible(false);
         showToast(
           `${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`,
           'safe',
@@ -663,9 +612,6 @@ function scheduleNextAiMove() {
           aiRespawnTimer = null;
           if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
           aiRival.respawnAtStart();
-          rivalIsExploded = false;
-          rivalLatestRoomKey = board.startKey;
-          scene3d.teleportRivalToCell(board.startKey, 0.72);
           scheduleNextAiMove();
         }, RACE_BOMB_PENALTY_MS);
         return;
@@ -864,7 +810,7 @@ function completeMoveStep(seg) {
           const ws = hexToWorld(startCell.q, startCell.r);
           currentRoomKey = board.startKey;
           piecePos.x = ws.x;
-          piecePos.z = ws.z - 0.72;
+          piecePos.z = ws.z;
           pieceYaw = Math.PI / 2;
           respawning = false;
           scene3d.respawnPlayer();

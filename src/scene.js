@@ -20,7 +20,7 @@ export const BACKGROUND_THEMES = {
     label: 'Default',
     bg: '#060a13',
     fog: '#060a13',
-    fogDensity: 0.002,
+    fogDensity: 0.0018,
     hemiSky: '#d8eeff',
     hemiGround: '#131d30',
     rim: '#38bdf8',
@@ -30,7 +30,7 @@ export const BACKGROUND_THEMES = {
     label: 'Deep Space',
     bg: '#040712',
     fog: '#040712',
-    fogDensity: 0.0014,
+    fogDensity: 0.00085,
     hemiSky: '#dbeafe',
     hemiGround: '#11182f',
     rim: '#60a5fa',
@@ -38,9 +38,9 @@ export const BACKGROUND_THEMES = {
   indigo: {
     id: 'indigo',
     label: 'Cyber Grid',
-    bg: '#090b22',
-    fog: '#090b22',
-    fogDensity: 0.0018,
+    bg: '#080a20',
+    fog: '#080a20',
+    fogDensity: 0.00105,
     hemiSky: '#e0d7ff',
     hemiGround: '#1a1438',
     rim: '#a78bfa',
@@ -48,9 +48,9 @@ export const BACKGROUND_THEMES = {
   emerald: {
     id: 'emerald',
     label: 'Emerald Aurora',
-    bg: '#031317',
-    fog: '#031317',
-    fogDensity: 0.0016,
+    bg: '#031216',
+    fog: '#031216',
+    fogDensity: 0.001,
     hemiSky: '#ccfbf1',
     hemiGround: '#0a2626',
     rim: '#34d399',
@@ -58,9 +58,9 @@ export const BACKGROUND_THEMES = {
   volcanic: {
     id: 'volcanic',
     label: 'Volcanic Dusk',
-    bg: '#14070b',
-    fog: '#14070b',
-    fogDensity: 0.0017,
+    bg: '#13070b',
+    fog: '#13070b',
+    fogDensity: 0.00105,
     hemiSky: '#fde68a',
     hemiGround: '#2b1015',
     rim: '#fb923c',
@@ -68,9 +68,9 @@ export const BACKGROUND_THEMES = {
   arctic: {
     id: 'arctic',
     label: 'Arctic Frost',
-    bg: '#0e1b2e',
-    fog: '#0e1b2e',
-    fogDensity: 0.0015,
+    bg: '#0c192b',
+    fog: '#0c192b',
+    fogDensity: 0.00095,
     hemiSky: '#f0f9ff',
     hemiGround: '#1d324d',
     rim: '#93c5fd',
@@ -92,6 +92,232 @@ function makeSoftGlowTexture(innerColor, midColor) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// Deterministic hash & ridged fractal noise for rough, rigid, natural low-poly landscapes
+function hash2(ix, iz, seed) {
+  const n = Math.sin(ix * 127.1 + iz * 311.7 + seed * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function valueNoise2D(x, z, seed) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+
+  const a = hash2(ix, iz, seed);
+  const b = hash2(ix + 1, iz, seed);
+  const c = hash2(ix, iz + 1, seed);
+  const d = hash2(ix + 1, iz + 1, seed);
+
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function ridgedNoise2D(x, z, seed, octaves = 3) {
+  let sum = 0;
+  let amp = 0.55;
+  let freq = 1;
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    const n = valueNoise2D(x * freq, z * freq, seed + o * 19.3);
+    const ridge = 1 - Math.abs(n * 2 - 1);
+    sum += ridge * ridge * amp;
+    norm += amp;
+    freq *= 2.13;
+    amp *= 0.48;
+  }
+  return sum / norm;
+}
+
+function makeSkyDomeMesh(stops, radius = 640) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  for (const [offset, color] of stops) {
+    grad.addColorStop(offset, color);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 512);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.SphereGeometry(radius, 24, 18);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+function makeAuroraCurtainTexture(c1, c2) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Vertical streaky bands for organic aurora curtains
+  for (let i = 0; i < 42; i++) {
+    const x = (i / 42) * 256;
+    const w = 6 + (i % 4) * 5;
+    const g = ctx.createLinearGradient(0, 256, 0, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.22, i % 2 === 0 ? c1 : c2);
+    g.addColorStop(0.62, i % 3 === 0 ? c2 : c1);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, w, 256);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds a rough, rigid, flat-shaded low-poly landscape spanning far beneath the honeycomb
+ * and all the way to the horizon in every direction, with per-vertex color variation.
+ */
+function createRoughTerrainMesh({
+  size = 860,
+  segments = 60,
+  seed = 1,
+  heightFn,
+  colorFn,
+  roughness = 0.92,
+  metalness = 0.08,
+  emissive = '#000000',
+  emissiveIntensity = 0,
+}) {
+  const baseGeo = new THREE.PlaneGeometry(size, size, segments, segments);
+  baseGeo.rotateX(-Math.PI / 2);
+
+  const posAttr = baseGeo.attributes.position;
+  const cellStep = size / segments;
+
+  for (let i = 0; i < posAttr.count; i++) {
+    let x = posAttr.getX(i);
+    let z = posAttr.getZ(i);
+
+    // Subtle deterministic XZ jitter on interior vertices breaks grid regularity -> more natural rough rock!
+    if (Math.abs(x) < size * 0.48 && Math.abs(z) < size * 0.48) {
+      const jx = (hash2(Math.round(x), Math.round(z), seed + 3.1) - 0.5) * cellStep * 0.48;
+      const jz = (hash2(Math.round(x), Math.round(z), seed + 9.7) - 0.5) * cellStep * 0.48;
+      x += jx;
+      z += jz;
+    }
+
+    const dist = Math.hypot(x, z);
+    const y = heightFn(x, z, dist);
+    posAttr.setXYZ(i, x, y, z);
+  }
+
+  // Convert to non-indexed so every triangle facet has razor-sharp rigid flat normals!
+  const geo = baseGeo.toNonIndexed();
+  baseGeo.dispose();
+  geo.computeVertexNormals();
+
+  const p = geo.attributes.position;
+  const colors = new Float32Array(p.count * 3);
+  const tmpColor = new THREE.Color();
+
+  // Color per triangle face so facets look crisp and chiseled (not smooth-interpolated)
+  for (let i = 0; i < p.count; i += 3) {
+    const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3;
+    const cy = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
+    const cz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    const cDist = Math.hypot(cx, cz);
+    colorFn(cx, cy, cz, cDist, tmpColor);
+    for (let k = 0; k < 3; k++) {
+      colors[(i + k) * 3] = tmpColor.r;
+      colors[(i + k) * 3 + 1] = tmpColor.g;
+      colors[(i + k) * 3 + 2] = tmpColor.b;
+    }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness,
+    metalness,
+    emissive,
+    emissiveIntensity,
+  });
+
+  return new THREE.Mesh(geo, mat);
+}
+
+/**
+ * Rough, faceted, craggy 3D rock / asteroid / irregular low-poly planet (never a smooth sphere!).
+ */
+function createCraggyRockGeometry(radius, detail = 1, jitter = 0.28, seed = 1) {
+  const base = new THREE.IcosahedronGeometry(radius, detail);
+  const pos = base.attributes.position;
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const dir = v.clone().normalize();
+    // Deterministic 3D ridged displacement based on direction -> seamless closed faceted rock
+    const n1 = Math.sin(dir.x * 4.3 + seed * 1.7) * Math.cos(dir.y * 5.1 - seed * 0.9) * Math.sin(dir.z * 4.7 + seed * 2.3);
+    const n2 = Math.cos(dir.x * 9.2 - dir.z * 7.8 + seed * 3.1) * Math.sin(dir.y * 8.4 + seed);
+    const scale = 1 + (n1 * 0.65 + n2 * 0.35) * jitter;
+    v.multiplyScalar(scale);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+
+  const geo = base.toNonIndexed();
+  base.dispose();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Jagged, crooked, rough mountain crag / volcanic peak / glacial iceberg spire (not a smooth cone!).
+ */
+function createJaggedPeakGeometry(baseRadius, height, radialSegs = 7, heightSegs = 5, seed = 1) {
+  const base = new THREE.CylinderGeometry(baseRadius * 0.08, baseRadius, height, radialSegs, heightSegs, false);
+  const pos = base.attributes.position;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const t = (y + height / 2) / height; // 0 at base, 1 at tip
+    const ang = Math.atan2(z, x);
+    const r = Math.hypot(x, z);
+
+    // Jagged ridge displacement + slight natural lean
+    const n = Math.sin(ang * 3 + seed * 2.1 + t * 4.2) * 0.26 + Math.cos(ang * 5 - seed * 1.3 - t * 3.1) * 0.16;
+    const radScale = 1 + n * (1 - t * 0.35);
+    const leanX = Math.sin(seed * 4.7) * t * baseRadius * 0.32;
+    const leanZ = Math.cos(seed * 3.9) * t * baseRadius * 0.32;
+
+    if (r > 0.001) {
+      x = x * radScale + leanX;
+      z = z * radScale + leanZ;
+    } else {
+      x += leanX;
+      z += leanZ;
+    }
+    if (t > 0.05 && t < 0.95) {
+      y += Math.sin(ang * 2 + seed) * height * 0.035;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+
+  const geo = base.toNonIndexed();
+  base.dispose();
+  geo.computeVertexNormals();
+  return geo;
 }
 
 const CLUE_COLORS = {
@@ -340,7 +566,7 @@ export class HoneycombScene {
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      500
+      1400
     );
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -473,8 +699,19 @@ export class HoneycombScene {
     const animators = [];
 
     if (themeId === 'space') {
-      // 1. Multi-colored crisp deep-space starfield
-      const starCount = 700;
+      // 1. Full 360° deep-space gradient sky dome (covers zenith, horizon, AND nadir below the game!)
+      group.add(
+        makeSkyDomeMesh([
+          [0.0, '#02040a'],
+          [0.32, '#060c1f'],
+          [0.5, '#0c1530'],
+          [0.68, '#070c1c'],
+          [1.0, '#03050d'],
+        ])
+      );
+
+      // 2. Full-sphere 360° starfield (uniformly covers ALL heights from -420 to +420 & underneath!)
+      const starCount = 1500;
       const pos = new Float32Array(starCount * 3);
       const col = new Float32Array(starCount * 3);
       const palette = [
@@ -482,13 +719,17 @@ export class HoneycombScene {
         new THREE.Color('#93c5fd'),
         new THREE.Color('#c4b5fd'),
         new THREE.Color('#fde68a'),
+        new THREE.Color('#67e8f9'),
       ];
       for (let i = 0; i < starCount; i++) {
-        const r = 60 + Math.random() * 210;
-        const a = Math.random() * Math.PI * 2;
-        pos[i * 3] = Math.cos(a) * r;
-        pos[i * 3 + 1] = -58 + Math.random() * 78;
-        pos[i * 3 + 2] = Math.sin(a) * r;
+        // Uniform random direction on sphere -> zero poles/height cutoff!
+        const u = Math.random() * 2 - 1;
+        const theta = Math.random() * Math.PI * 2;
+        const sqrtOneMinusU2 = Math.sqrt(Math.max(0, 1 - u * u));
+        const r = 165 + Math.random() * 340;
+        pos[i * 3] = r * sqrtOneMinusU2 * Math.cos(theta);
+        pos[i * 3 + 1] = r * u;
+        pos[i * 3 + 2] = r * sqrtOneMinusU2 * Math.sin(theta);
         const c = palette[i % palette.length];
         col[i * 3] = c.r;
         col[i * 3 + 1] = c.g;
@@ -500,174 +741,363 @@ export class HoneycombScene {
       const stars = new THREE.Points(
         starGeo,
         new THREE.PointsMaterial({
-          size: 1.55,
+          size: 2.1,
           vertexColors: true,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.9,
           depthWrite: false,
+          fog: false,
         })
       );
       group.add(stars);
 
-      // 2. Soft colorful nebula clouds glowing far below/around the honeycomb
-      const nebTexBlue = makeSoftGlowTexture('rgba(56,189,248,0.34)', 'rgba(37,99,235,0.14)');
-      const nebTexPurple = makeSoftGlowTexture('rgba(168,85,247,0.32)', 'rgba(109,40,217,0.12)');
-      const nebTexPink = makeSoftGlowTexture('rgba(244,114,182,0.26)', 'rgba(190,24,93,0.1)');
+      // 3. Rough fractured asteroid-cratered planetary floor far below the honeycomb (fills view under the board!)
+      const lunarFloor = createRoughTerrainMesh({
+        size: 880,
+        segments: 56,
+        seed: 11,
+        roughness: 0.95,
+        metalness: 0.08,
+        heightFn: (x, z, dist) => {
+          const n = ridgedNoise2D(x * 0.014, z * 0.014, 11, 3);
+          const crater = valueNoise2D(x * 0.032, z * 0.032, 23);
+          const outerRise = Math.max(0, (dist - 105) * 0.14);
+          return -58 + n * 14 - crater * 5 + outerRise * (0.4 + n * 0.9);
+        },
+        colorFn: (_x, y, _z, _d, out) => {
+          const t = THREE.MathUtils.clamp((y + 64) / 38, 0, 1);
+          out.setRGB(0.06 + t * 0.1, 0.08 + t * 0.12, 0.16 + t * 0.18);
+        },
+      });
+      group.add(lunarFloor);
+
+      // 4. Cosmic nebula clouds distributed around & far below/above (outside safe board zone)
+      const nebTexBlue = makeSoftGlowTexture('rgba(56,189,248,0.28)', 'rgba(37,99,235,0.10)');
+      const nebTexPurple = makeSoftGlowTexture('rgba(168,85,247,0.26)', 'rgba(109,40,217,0.09)');
+      const nebTexPink = makeSoftGlowTexture('rgba(244,114,182,0.20)', 'rgba(190,24,93,0.08)');
       const nebSpecs = [
-        { x: -62, y: -38, z: -48, s: 115, tex: nebTexBlue },
-        { x: 68, y: -44, z: 36, s: 125, tex: nebTexPurple },
-        { x: -35, y: -48, z: 62, s: 105, tex: nebTexPink },
-        { x: 45, y: -36, z: -64, s: 95, tex: nebTexBlue },
+        { x: -130, y: -42, z: -95, s: 190, tex: nebTexBlue, rx: -Math.PI / 2 },
+        { x: 145, y: -46, z: 85, s: 210, tex: nebTexPurple, rx: -Math.PI / 2 },
+        { x: 0, y: -50, z: 0, s: 240, tex: nebTexBlue, rx: -Math.PI / 2 },
+        { x: -170, y: 65, z: -160, s: 220, tex: nebTexPurple, rx: 0 },
+        { x: 185, y: 85, z: 140, s: 210, tex: nebTexPink, rx: 0 },
+        { x: -155, y: 90, z: 165, s: 195, tex: nebTexBlue, rx: 0 },
       ];
       const nebGeo = new THREE.PlaneGeometry(1, 1);
-      nebGeo.rotateX(-Math.PI / 2);
       for (const n of nebSpecs) {
         const mesh = new THREE.Mesh(
           nebGeo,
-          new THREE.MeshBasicMaterial({ map: n.tex, transparent: true, depthWrite: false })
+          new THREE.MeshBasicMaterial({
+            map: n.tex,
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            fog: false,
+          })
         );
         mesh.position.set(n.x, n.y, n.z);
-        mesh.scale.set(n.s, 1, n.s);
+        if (n.rx !== 0) {
+          mesh.rotation.x = n.rx;
+        } else {
+          mesh.lookAt(0, n.y * 0.4, 0);
+        }
+        mesh.scale.set(n.s, n.s, 1);
         group.add(mesh);
       }
 
-      // 3. Two distant orbiting ringed planets & asteroid specks
+      // 5. Rough craggy faceted planets + jagged tumbling asteroid belt (strictly outside r >= 105!)
       const planetOrbit = new THREE.Group();
       const p1 = new THREE.Group();
       const p1Body = new THREE.Mesh(
-        new THREE.SphereGeometry(6.8, 22, 18),
-        new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0c4a6e', roughness: 0.65 })
-      );
-      const p1Ring = new THREE.Mesh(
-        new THREE.RingGeometry(9.2, 13.5, 36),
-        new THREE.MeshBasicMaterial({
-          color: '#7dd3fc',
-          transparent: true,
-          opacity: 0.42,
-          side: THREE.DoubleSide,
+        createCraggyRockGeometry(12.5, 2, 0.2, 4.2),
+        new THREE.MeshStandardMaterial({
+          color: '#3b82f6',
+          emissive: '#0c4a6e',
+          emissiveIntensity: 0.4,
+          roughness: 0.92,
+          flatShading: true,
         })
       );
-      p1Ring.rotation.x = Math.PI * 0.42;
-      p1Ring.rotation.y = 0.35;
-      p1.add(p1Body, p1Ring);
-      p1.position.set(-88, -14, -52);
+      // Ring made of rough jagged asteroid chunks instead of a smooth flat ring!
+      const shardGeo = createCraggyRockGeometry(1.15, 0, 0.42, 7.1);
+      const shardMat = new THREE.MeshStandardMaterial({
+        color: '#93c5fd',
+        roughness: 0.9,
+        flatShading: true,
+      });
+      const ringGroup = new THREE.Group();
+      for (let i = 0; i < 34; i++) {
+        const a = (i / 34) * Math.PI * 2;
+        const rr = 17.5 + (i % 4) * 1.6;
+        const s = new THREE.Mesh(shardGeo, shardMat);
+        s.position.set(Math.cos(a) * rr, (hash2(i, 3, 9) - 0.5) * 1.4, Math.sin(a) * rr);
+        s.scale.setScalar(0.55 + hash2(i, 7, 2) * 0.95);
+        s.rotation.set(i * 0.8, i * 1.3, i * 0.5);
+        ringGroup.add(s);
+      }
+      ringGroup.rotation.x = 0.48;
+      ringGroup.rotation.z = 0.28;
+      p1.add(p1Body, ringGroup);
+      p1.position.set(-148, 28, -112);
       planetOrbit.add(p1);
 
       const p2 = new THREE.Mesh(
-        new THREE.SphereGeometry(4.4, 20, 16),
-        new THREE.MeshStandardMaterial({ color: '#c084fc', emissive: '#4c1d95', roughness: 0.6 })
+        createCraggyRockGeometry(8.5, 2, 0.25, 8.6),
+        new THREE.MeshStandardMaterial({
+          color: '#a855f7',
+          emissive: '#3b0764',
+          emissiveIntensity: 0.45,
+          roughness: 0.94,
+          flatShading: true,
+        })
       );
-      p2.position.set(92, -18, 48);
+      p2.position.set(158, 42, 108);
       planetOrbit.add(p2);
+
+      // Outer 3D craggy asteroid field spanning from below (-42) to high sky (+135) outside r >= 105
+      const asteroids = [];
+      const rockGeos = [
+        createCraggyRockGeometry(3.4, 1, 0.38, 1.3),
+        createCraggyRockGeometry(2.6, 0, 0.42, 5.7),
+        createCraggyRockGeometry(4.2, 1, 0.34, 9.2),
+      ];
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: '#475569',
+        emissive: '#0f172a',
+        roughness: 0.96,
+        flatShading: true,
+      });
+      for (let i = 0; i < 42; i++) {
+        const a = (i / 42) * Math.PI * 2 + hash2(i, 1, 5) * 0.35;
+        const r = 108 + hash2(i, 2, 5) * 155;
+        const y = -42 + hash2(i, 3, 5) * 175;
+        const mesh = new THREE.Mesh(rockGeos[i % rockGeos.length], rockMat);
+        mesh.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+        mesh.scale.set(
+          0.7 + hash2(i, 4, 5) * 1.1,
+          0.6 + hash2(i, 5, 5) * 0.9,
+          0.7 + hash2(i, 6, 5) * 1.1
+        );
+        mesh.rotation.set(i * 0.7, i * 1.1, i * 0.4);
+        planetOrbit.add(mesh);
+        asteroids.push({ mesh, rx: 0.08 + (i % 4) * 0.04, ry: 0.1 + (i % 3) * 0.05 });
+      }
       group.add(planetOrbit);
 
       animators.push((dt) => {
-        stars.rotation.y += dt * 0.008;
-        planetOrbit.rotation.y += dt * 0.025;
-        p1Body.rotation.y += dt * 0.15;
+        stars.rotation.y += dt * 0.005;
+        planetOrbit.rotation.y += dt * 0.016;
+        p1Body.rotation.y += dt * 0.12;
+        p2.rotation.y -= dt * 0.1;
+        for (const a of asteroids) {
+          a.mesh.rotation.x += dt * a.rx;
+          a.mesh.rotation.y += dt * a.ry;
+        }
       });
     } else if (themeId === 'indigo') {
-      // Cyber Grid: infinite glowing neon wireframe grid + floating data cubes + perimeter neon rings
-      const grid = new THREE.GridHelper(360, 48, '#a78bfa', '#312e81');
-      grid.position.y = -20;
-      grid.material.transparent = true;
-      grid.material.opacity = 0.55;
-      group.add(grid);
+      // Cyber Grid: full-sky violet/indigo dome + stepped rough angular digital canyon floor + jagged neon wireframe ridges + high-altitude data polyhedra
+      group.add(
+        makeSkyDomeMesh([
+          [0.0, '#040514'],
+          [0.34, '#0c0e2e'],
+          [0.5, '#1d144a'],
+          [0.66, '#0b0c26'],
+          [1.0, '#040512'],
+        ])
+      );
 
-      const cyberGlow = new THREE.Mesh(
-        new THREE.PlaneGeometry(175, 175).rotateX(-Math.PI / 2),
+      // Rough stepped/quantized rigid dark basalt cyber canyon extending directly under the board and out to r = 440
+      const cyberHeight = (x, z, dist) => {
+        const n = ridgedNoise2D(x * 0.013, z * 0.013, 31, 3);
+        const outer = THREE.MathUtils.clamp((dist - 88) / 210, 0, 1);
+        const raw = -40 + n * 11 + outer * outer * 64 * (0.45 + n * 0.85);
+        // Quantize slightly for rigid angular digital canyon terraces
+        return Math.round(raw / 3.5) * 3.5;
+      };
+      const cyberTerrain = createRoughTerrainMesh({
+        size: 880,
+        segments: 60,
+        seed: 31,
+        roughness: 0.88,
+        metalness: 0.25,
+        heightFn: cyberHeight,
+        colorFn: (_x, y, _z, dist, out) => {
+          const ridge = THREE.MathUtils.clamp((y + 38) / 55, 0, 1);
+          const edgeTint = dist > 95 ? ridge * 0.22 : 0;
+          out.setRGB(0.06 + ridge * 0.14 + edgeTint * 0.35, 0.05 + ridge * 0.08, 0.16 + ridge * 0.28);
+        },
+      });
+      group.add(cyberTerrain);
+
+      // Crisp glowing wireframe grid hugging the stepped cyber canyon floor
+      const wireOverlay = new THREE.Mesh(
+        cyberTerrain.geometry,
         new THREE.MeshBasicMaterial({
-          map: makeSoftGlowTexture('rgba(139,92,246,0.28)', 'rgba(56,189,248,0.12)'),
+          color: '#6366f1',
+          wireframe: true,
           transparent: true,
-          depthWrite: false,
+          opacity: 0.26,
         })
       );
-      cyberGlow.position.y = -19.8;
-      group.add(cyberGlow);
+      wireOverlay.position.y = 0.25;
+      group.add(wireOverlay);
 
-      // Outer concentric glowing neon circuit rings
-      for (const rad of [68, 92, 118]) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(rad, rad + 0.45, 6),
-          new THREE.MeshBasicMaterial({
-            color: rad === 92 ? '#38bdf8' : '#8b5cf6',
-            transparent: true,
-            opacity: 0.35,
-            side: THREE.DoubleSide,
-          })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = -19.2;
-        group.add(ring);
+      // Jagged angular crystal monolith spires ringing the outer canyon (strictly r >= 102, tall up to y = +75)
+      const monoMat = new THREE.MeshStandardMaterial({
+        color: '#1e1b4b',
+        emissive: '#4c1d95',
+        emissiveIntensity: 0.42,
+        roughness: 0.78,
+        metalness: 0.35,
+        flatShading: true,
+      });
+      const monoWireMat = new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.42,
+      });
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2 + 0.14;
+        const r = 104 + (i % 4) * 32;
+        const h = 36 + (i % 5) * 16;
+        const geo = createJaggedPeakGeometry(7.5 + (i % 3) * 3, h, 5, 4, 40 + i * 2.3);
+        const spire = new THREE.Mesh(geo, monoMat);
+        spire.position.set(Math.cos(a) * r, -34 + h * 0.5, Math.sin(a) * r);
+        group.add(spire);
+        if (i % 2 === 0) {
+          const wire = new THREE.Mesh(geo, monoWireMat);
+          wire.position.copy(spire.position);
+          wire.scale.setScalar(1.015);
+          group.add(wire);
+        }
       }
 
-      // Floating glowing neon data cubes rising gently around the outside
-      const cubes = [];
-      const cubeGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
-      for (let i = 0; i < 42; i++) {
-        const a = (i / 42) * Math.PI * 2 + Math.random() * 0.2;
-        const r = 64 + Math.random() * 62;
+      // High-altitude tumbling faceted data polyhedra across the full height (-30 to +195, strictly r >= 98)
+      const shards = [];
+      const shardGeo = new THREE.OctahedronGeometry(2.1, 0);
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2 + hash2(i, 2, 19) * 0.35;
+        const r = 98 + hash2(i, 4, 19) * 165;
         const mesh = new THREE.Mesh(
-          cubeGeo,
+          shardGeo,
           new THREE.MeshBasicMaterial({
             color: i % 2 === 0 ? '#a78bfa' : '#22d3ee',
             transparent: true,
-            opacity: 0.55,
-            wireframe: i % 3 === 0,
+            opacity: 0.5,
+            wireframe: i % 2 === 0,
           })
         );
-        mesh.position.set(Math.cos(a) * r, -24 + Math.random() * 28, Math.sin(a) * r);
+        mesh.position.set(Math.cos(a) * r, -30 + hash2(i, 6, 19) * 225, Math.sin(a) * r);
+        mesh.scale.setScalar(0.65 + (i % 3) * 0.45);
         group.add(mesh);
-        cubes.push({ mesh, speed: 1.4 + Math.random() * 2.2 });
+        shards.push({ mesh, speed: 1.2 + (i % 5) * 0.45 });
       }
 
-      animators.push((dt, elapsed) => {
-        for (const c of cubes) {
-          c.mesh.position.y += dt * c.speed;
-          c.mesh.rotation.x += dt * 0.7;
-          c.mesh.rotation.y += dt * 0.9;
-          if (c.mesh.position.y > 10) c.mesh.position.y = -24;
+      animators.push((dt) => {
+        for (const s of shards) {
+          s.mesh.position.y += dt * s.speed;
+          s.mesh.rotation.x += dt * 0.45;
+          s.mesh.rotation.y += dt * 0.65;
+          if (s.mesh.position.y > 195) s.mesh.position.y = -32;
         }
-        cyberGlow.material.opacity = 0.8 + Math.sin(elapsed * 1.4) * 0.15;
       });
     } else if (themeId === 'emerald') {
-      // Emerald Aurora: glowing aurora curtains + translucent rings + floating bioluminescent motes
-      const auroraTex1 = makeSoftGlowTexture('rgba(52,211,153,0.34)', 'rgba(6,182,212,0.14)');
-      const auroraTex2 = makeSoftGlowTexture('rgba(45,212,191,0.30)', 'rgba(16,185,129,0.10)');
+      // Emerald Aurora: full-sky polar night dome + rough faceted fjord/mountain terrain below & around + towering folded aurora curtains + outer fireflies
+      group.add(
+        makeSkyDomeMesh([
+          [0.0, '#010a0d'],
+          [0.28, '#041d21'],
+          [0.48, '#0a3330'],
+          [0.64, '#04181b'],
+          [1.0, '#020b0e'],
+        ])
+      );
+
+      // Rough craggy jade/slate fjord valley floor directly below the honeycomb rising into jagged mountains outside r > 86
+      const fjordTerrain = createRoughTerrainMesh({
+        size: 880,
+        segments: 60,
+        seed: 55,
+        roughness: 0.93,
+        metalness: 0.06,
+        heightFn: (x, z, dist) => {
+          const n = ridgedNoise2D(x * 0.015, z * 0.015, 55, 3);
+          const fine = valueNoise2D(x * 0.045, z * 0.045, 71);
+          const outer = THREE.MathUtils.clamp((dist - 84) / 210, 0, 1);
+          const basin = outer * outer * 68;
+          return -40 + n * 10 + fine * 3.5 + basin * (0.45 + n * 0.9);
+        },
+        colorFn: (_x, y, _z, _d, out) => {
+          const t = THREE.MathUtils.clamp((y + 42) / 60, 0, 1);
+          // Deep teal-emerald crevices transitioning to rough dark slate-jade mountain stone
+          out.setRGB(0.03 + t * 0.1, 0.14 + t * 0.22, 0.15 + t * 0.16);
+        },
+      });
+      group.add(fjordTerrain);
+
+      // Jagged rocky coastal crags ringing the outer fjord (r >= 104)
+      const cragMat = new THREE.MeshStandardMaterial({
+        color: '#0f2f2f',
+        emissive: '#064e3b',
+        emissiveIntensity: 0.18,
+        roughness: 0.95,
+        flatShading: true,
+      });
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2 + 0.18;
+        const r = 108 + (i % 3) * 38;
+        const h = 34 + (i % 4) * 16;
+        const peak = new THREE.Mesh(
+          createJaggedPeakGeometry(11 + (i % 3) * 4, h, 7, 5, 61 + i * 3.1),
+          cragMat
+        );
+        peak.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        group.add(peak);
+      }
+
+      // Tall pleated/folded aurora curtains sweeping high across the sky (y = -5..+185, strictly r >= 155!)
+      const auroraTex1 = makeAuroraCurtainTexture('rgba(52,211,153,0.45)', 'rgba(6,182,212,0.22)');
+      const auroraTex2 = makeAuroraCurtainTexture('rgba(45,212,191,0.38)', 'rgba(16,185,129,0.18)');
       const ribbons = [];
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const r = 74 + (i % 2) * 20;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const r = 165 + (i % 2) * 48;
+        const curGeo = new THREE.PlaneGeometry(185, 165, 16, 4);
+        const p = curGeo.attributes.position;
+        for (let k = 0; k < p.count; k++) {
+          const px = p.getX(k);
+          const py = p.getY(k);
+          // Pleated wave fold so curtains look sculpted and organic instead of flat cards
+          const fold = Math.sin(px * 0.045 + i * 1.4) * 16 + Math.cos(px * 0.09 + py * 0.02) * 7;
+          p.setZ(k, fold);
+        }
+        curGeo.computeVertexNormals();
         const mesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(78, 30),
+          curGeo,
           new THREE.MeshBasicMaterial({
             map: i % 2 === 0 ? auroraTex1 : auroraTex2,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.62,
             side: THREE.DoubleSide,
             depthWrite: false,
+            fog: false,
           })
         );
-        mesh.position.set(Math.cos(a) * r, -16, Math.sin(a) * r);
-        mesh.lookAt(0, -16, 0);
+        mesh.position.set(Math.cos(a) * r, 72 + (i % 3) * 18, Math.sin(a) * r);
+        mesh.lookAt(0, 55, 0);
         group.add(mesh);
-        ribbons.push({ mesh, baseY: -16, phase: i * 1.1 });
+        ribbons.push({ mesh, baseY: mesh.position.y, phase: i * 1.1 });
       }
 
-      const pool = new THREE.Mesh(
-        new THREE.PlaneGeometry(210, 210).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ map: auroraTex1, transparent: true, depthWrite: false })
-      );
-      pool.position.y = -28;
-      group.add(pool);
-
-      const moteCount = 260;
+      // High-altitude polar stars + drifting outer aurora motes (strictly r >= 92, full height -36..+210)
+      const moteCount = 460;
       const mPos = new Float32Array(moteCount * 3);
       for (let i = 0; i < moteCount; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = 42 + Math.random() * 110;
+        const r = 92 + Math.random() * 195;
         mPos[i * 3] = Math.cos(a) * r;
-        mPos[i * 3 + 1] = -26 + Math.random() * 34;
+        mPos[i * 3 + 1] = -36 + Math.random() * 245;
         mPos[i * 3 + 2] = Math.sin(a) * r;
       }
       const mGeo = new THREE.BufferGeometry();
@@ -676,66 +1106,93 @@ export class HoneycombScene {
         mGeo,
         new THREE.PointsMaterial({
           color: '#5eead4',
-          size: 1.7,
+          size: 1.9,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.72,
           depthWrite: false,
+          fog: false,
         })
       );
       group.add(motes);
 
       animators.push((dt, elapsed) => {
-        motes.rotation.y += dt * 0.03;
+        motes.rotation.y += dt * 0.018;
         for (const r of ribbons) {
-          r.mesh.position.y = r.baseY + Math.sin(elapsed * 0.9 + r.phase) * 3.2;
+          r.mesh.position.y = r.baseY + Math.sin(elapsed * 0.65 + r.phase) * 5.0;
         }
       });
     } else if (themeId === 'volcanic') {
-      // Volcanic Dusk: glowing lava pools below + obsidian spires around outside + rising fiery embers
-      const lavaTex = makeSoftGlowTexture('rgba(249,115,22,0.44)', 'rgba(220,38,38,0.18)');
-      const lavaSpecs = [
-        { x: 0, z: 0, s: 170, y: -26 },
-        { x: -65, z: -40, s: 105, y: -25 },
-        { x: 68, z: 42, s: 110, y: -25 },
-      ];
-      const planeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-      const lavaMeshes = [];
-      for (const l of lavaSpecs) {
-        const m = new THREE.Mesh(
-          planeGeo,
-          new THREE.MeshBasicMaterial({ map: lavaTex, transparent: true, depthWrite: false })
-        );
-        m.position.set(l.x, l.y, l.z);
-        m.scale.set(l.s, 1, l.s);
-        group.add(m);
-        lavaMeshes.push(m);
-      }
+      // Volcanic Dusk: smoky ember sky dome + rough fractured basalt caldera floor with magma cracks below + jagged volcanic crags + full-height outer embers
+      group.add(
+        makeSkyDomeMesh([
+          [0.0, '#090305'],
+          [0.3, '#1f0a0f'],
+          [0.5, '#471513'],
+          [0.66, '#1e080b'],
+          [1.0, '#0a0305'],
+        ])
+      );
 
-      // Obsidian volcanic spires around the far outer rim
-      const spireMat = new THREE.MeshStandardMaterial({
-        color: '#1c1014',
-        emissive: '#7f1d1d',
-        emissiveIntensity: 0.35,
-        roughness: 0.85,
+      // Rough fractured basalt volcanic caldera floor directly under the game (magma glows in deepest fractures!)
+      const volcanicTerrain = createRoughTerrainMesh({
+        size: 880,
+        segments: 62,
+        seed: 77,
+        roughness: 0.95,
+        metalness: 0.06,
+        emissive: '#3b0806',
+        emissiveIntensity: 0.22,
+        heightFn: (x, z, dist) => {
+          const n = ridgedNoise2D(x * 0.016, z * 0.016, 77, 3);
+          const crack = valueNoise2D(x * 0.048, z * 0.048, 89);
+          const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
+          const rim = outer * outer * 72;
+          return -42 + n * 12 - (crack < 0.34 ? 4.5 : 0) + rim * (0.45 + n * 0.95);
+        },
+        colorFn: (_x, y, _z, dist, out) => {
+          if (y < -40.5 && dist < 170) {
+            // Glowing molten lava veins in the deepest basalt cracks!
+            out.setRGB(0.95, 0.34, 0.08);
+          } else if (y < -37.5 && dist < 185) {
+            // Heated ember-crust rock bordering the cracks
+            out.setRGB(0.38, 0.11, 0.08);
+          } else {
+            const t = THREE.MathUtils.clamp((y + 38) / 72, 0, 1);
+            // Rough dark charcoal-basalt rock ridges
+            out.setRGB(0.14 + t * 0.14, 0.07 + t * 0.06, 0.08 + t * 0.06);
+          }
+        },
       });
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2 + 0.12;
-        const r = 74 + (i % 3) * 14;
-        const h = 14 + (i % 4) * 5;
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(4.2, h, 5), spireMat);
-        spire.position.set(Math.cos(a) * r, -24 + h / 2, Math.sin(a) * r);
-        spire.rotation.y = i * 0.7;
-        group.add(spire);
+      group.add(volcanicTerrain);
+
+      // Jagged, crooked, rough volcanic mountain crags surrounding the outer caldera (r >= 98, NOT smooth cones!)
+      const cragMat = new THREE.MeshStandardMaterial({
+        color: '#1f1215',
+        emissive: '#7f1d1d',
+        emissiveIntensity: 0.25,
+        roughness: 0.96,
+        flatShading: true,
+      });
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + hash2(i, 1, 77) * 0.2;
+        const r = 100 + (i % 4) * 34;
+        const h = 38 + (i % 5) * 18;
+        const crag = new THREE.Mesh(
+          createJaggedPeakGeometry(10 + (i % 3) * 4.5, h, 7, 5, 90 + i * 2.7),
+          cragMat
+        );
+        crag.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        group.add(crag);
       }
 
-      // Rising fiery ash embers
-      const emberCount = 260;
+      // Full-height rising fiery embers & volcanic ash (strictly outside r >= 88, spanning -38 to +215!)
+      const emberCount = 520;
       const ePos = new Float32Array(emberCount * 3);
       for (let i = 0; i < emberCount; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = 36 + Math.random() * 110;
+        const r = 88 + Math.random() * 190;
         ePos[i * 3] = Math.cos(a) * r;
-        ePos[i * 3 + 1] = -28 + Math.random() * 44;
+        ePos[i * 3 + 1] = -38 + Math.random() * 255;
         ePos[i * 3 + 2] = Math.sin(a) * r;
       }
       const eGeo = new THREE.BufferGeometry();
@@ -744,10 +1201,11 @@ export class HoneycombScene {
         eGeo,
         new THREE.PointsMaterial({
           color: '#fb923c',
-          size: 1.85,
+          size: 2.1,
           transparent: true,
           opacity: 0.85,
           depthWrite: false,
+          fog: false,
         })
       );
       group.add(embers);
@@ -755,54 +1213,101 @@ export class HoneycombScene {
       animators.push((dt, elapsed) => {
         const arr = eGeo.attributes.position.array;
         for (let i = 0; i < emberCount; i++) {
-          arr[i * 3 + 1] += dt * (2.2 + (i % 5) * 0.55);
-          if (arr[i * 3 + 1] > 16) arr[i * 3 + 1] = -28;
+          arr[i * 3 + 1] += dt * (2.6 + (i % 5) * 0.65);
+          if (arr[i * 3 + 1] > 215) arr[i * 3 + 1] = -38;
         }
         eGeo.attributes.position.needsUpdate = true;
-        lavaMeshes[0].material.opacity = 0.78 + Math.sin(elapsed * 2.1) * 0.16;
+        volcanicTerrain.material.emissiveIntensity = 0.2 + Math.sin(elapsed * 1.9) * 0.06;
       });
     } else if (themeId === 'arctic') {
-      // Arctic Frost: glacial halo + floating faceted ice crystal shards + gently drifting snow
-      const frostGlow = new THREE.Mesh(
-        new THREE.PlaneGeometry(210, 210).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({
-          map: makeSoftGlowTexture('rgba(186,230,253,0.28)', 'rgba(56,189,248,0.10)'),
-          transparent: true,
-          depthWrite: false,
-        })
+      // Arctic Frost: full polar twilight sky dome + rough fractured glacier & snowfield terrain below & around + jagged low-poly icebergs & alpine peaks + full-height snowfall
+      group.add(
+        makeSkyDomeMesh([
+          [0.0, '#07101f'],
+          [0.32, '#10243f'],
+          [0.5, '#25486e'],
+          [0.66, '#122640'],
+          [1.0, '#081322'],
+        ])
       );
-      frostGlow.position.y = -26;
-      group.add(frostGlow);
 
-      const crystalMat = new THREE.MeshStandardMaterial({
-        color: '#bae6fd',
-        emissive: '#0284c7',
-        emissiveIntensity: 0.25,
-        roughness: 0.2,
-        metalness: 0.3,
-        transparent: true,
-        opacity: 0.72,
+      // Rough faceted snow & glacial crevasse floor extending right under the honeycomb and rising into alpine peaks outside r > 84
+      const glacierTerrain = createRoughTerrainMesh({
+        size: 880,
+        segments: 60,
+        seed: 103,
+        roughness: 0.89,
+        metalness: 0.08,
+        heightFn: (x, z, dist) => {
+          const n = ridgedNoise2D(x * 0.015, z * 0.015, 103, 3);
+          const crevasse = valueNoise2D(x * 0.042, z * 0.042, 117);
+          const outer = THREE.MathUtils.clamp((dist - 84) / 205, 0, 1);
+          const alpine = outer * outer * 72;
+          return -40 + n * 11 - (crevasse < 0.32 ? 4 : 0) + alpine * (0.48 + n * 0.9);
+        },
+        colorFn: (_x, y, _z, _d, out) => {
+          if (y < -38.5) {
+            // Deep icy blue glacial crevasses
+            out.setRGB(0.11, 0.25, 0.42);
+          } else {
+            const t = THREE.MathUtils.clamp((y + 38) / 58, 0, 1);
+            // Crisp matte frosted snow & slate-ice facets
+            out.setRGB(0.24 + t * 0.46, 0.38 + t * 0.4, 0.54 + t * 0.34);
+          }
+        },
       });
-      const crystals = [];
-      const crystalGeo = new THREE.OctahedronGeometry(2.6, 0);
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2;
-        const r = 72 + (i % 3) * 16;
-        const c = new THREE.Mesh(crystalGeo, crystalMat);
-        c.scale.set(0.75, 2.2 + (i % 3) * 0.5, 0.75);
-        c.position.set(Math.cos(a) * r, -16 + (i % 4) * 3, Math.sin(a) * r);
-        c.rotation.z = (Math.random() - 0.5) * 0.4;
-        group.add(c);
-        crystals.push({ mesh: c, baseY: c.position.y, phase: i * 0.9 });
+      group.add(glacierTerrain);
+
+      // Jagged rough low-poly icebergs & craggy snowy alpine peaks around the perimeter (r >= 98)
+      const icePeakMat = new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        emissive: '#0c4a6e',
+        emissiveIntensity: 0.16,
+        roughness: 0.84,
+        metalness: 0.12,
+        flatShading: true,
+      });
+      const glacierBlockMat = new THREE.MeshStandardMaterial({
+        color: '#7dd3fc',
+        emissive: '#0369a1',
+        emissiveIntensity: 0.2,
+        roughness: 0.72,
+        metalness: 0.18,
+        flatShading: true,
+      });
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2 + 0.1;
+        const r = 102 + (i % 4) * 34;
+        const h = 36 + (i % 5) * 17;
+        const peak = new THREE.Mesh(
+          createJaggedPeakGeometry(11 + (i % 3) * 4, h, 6, 5, 130 + i * 2.9),
+          i % 3 === 0 ? glacierBlockMat : icePeakMat
+        );
+        peak.position.set(Math.cos(a) * r, -36 + h * 0.45, Math.sin(a) * r);
+        group.add(peak);
       }
 
-      const snowCount = 320;
+      // Rough jagged ice boulders resting in the glacial valley outside the board (r >= 92)
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + 0.27;
+        const r = 94 + (i % 3) * 28;
+        const berg = new THREE.Mesh(
+          createCraggyRockGeometry(5.5 + (i % 3) * 2.2, 1, 0.38, 150 + i * 1.9),
+          i % 2 === 0 ? glacierBlockMat : icePeakMat
+        );
+        berg.position.set(Math.cos(a) * r, -34 + (i % 3) * 3, Math.sin(a) * r);
+        berg.scale.set(1.2, 0.75, 1.1);
+        group.add(berg);
+      }
+
+      // Full-height drifting snowfall in the outer shell & high sky (strictly r >= 86, y = -38..+215!)
+      const snowCount = 560;
       const sPos = new Float32Array(snowCount * 3);
       for (let i = 0; i < snowCount; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = 28 + Math.random() * 125;
+        const r = 86 + Math.random() * 195;
         sPos[i * 3] = Math.cos(a) * r;
-        sPos[i * 3 + 1] = -26 + Math.random() * 48;
+        sPos[i * 3 + 1] = -38 + Math.random() * 255;
         sPos[i * 3 + 2] = Math.sin(a) * r;
       }
       const sGeo = new THREE.BufferGeometry();
@@ -811,26 +1316,23 @@ export class HoneycombScene {
         sGeo,
         new THREE.PointsMaterial({
           color: '#e0f2fe',
-          size: 1.5,
+          size: 1.9,
           transparent: true,
-          opacity: 0.8,
+          opacity: 0.78,
           depthWrite: false,
+          fog: false,
         })
       );
       group.add(snow);
 
-      animators.push((dt, elapsed) => {
+      animators.push((dt) => {
         const arr = sGeo.attributes.position.array;
         for (let i = 0; i < snowCount; i++) {
-          arr[i * 3 + 1] -= dt * (1.5 + (i % 4) * 0.4);
-          if (arr[i * 3 + 1] < -26) arr[i * 3 + 1] = 22;
+          arr[i * 3 + 1] -= dt * (2.2 + (i % 4) * 0.55);
+          if (arr[i * 3 + 1] < -38) arr[i * 3 + 1] = 215;
         }
         sGeo.attributes.position.needsUpdate = true;
-        snow.rotation.y += dt * 0.015;
-        for (const c of crystals) {
-          c.mesh.rotation.y += dt * 0.35;
-          c.mesh.position.y = c.baseY + Math.sin(elapsed * 1.1 + c.phase) * 1.4;
-        }
+        snow.rotation.y += dt * 0.012;
       });
     }
 
