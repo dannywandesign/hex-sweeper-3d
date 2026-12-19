@@ -21,6 +21,7 @@ import {
   requiresOpeningUnknown,
 } from '../src/solver.js';
 import { AiRival } from '../src/aiRival.js';
+import { TROLL_OPTIONS, resolveTrollTarget, getTrollById } from '../src/trolls.js';
 
 test('hex grid size and round-trip world coordinates', () => {
   const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127, 7: 169 };
@@ -200,4 +201,28 @@ test('generated mazes ALWAYS require opening at least one sealed ? room to reach
       );
     }
   }
+});
+
+test('multiplayer troll targeting auto-targets in 2-player rooms and opens target picker for 3+ players', () => {
+  assert.ok(TROLL_OPTIONS.length >= 6, 'should offer multiple troll options');
+  for (const t of TROLL_OPTIONS) {
+    assert.equal(getTrollById(t.id), t);
+    assert.ok(t.durationSec >= 4 && t.durationSec <= 10, 'troll effects must be temporary');
+  }
+
+  // 0 opponents
+  const noneRes = resolveTrollTarget([]);
+  assert.equal(noneRes.mode, 'none');
+
+  // 2-player room (1 opponent) -> direct send!
+  const p2 = { id: 'p_two', name: 'Alex', icon: '🔥' };
+  const directRes = resolveTrollTarget([p2]);
+  assert.equal(directRes.mode, 'direct');
+  assert.equal(directRes.target.id, 'p_two');
+
+  // 3+ player room (2+ opponents) -> let sender pick who gets trolled!
+  const p3 = { id: 'p_three', name: 'Sam', icon: '🚀' };
+  const pickRes = resolveTrollTarget([p2, p3]);
+  assert.equal(pickRes.mode, 'pick');
+  assert.equal(pickRes.targets.length, 2);
 });

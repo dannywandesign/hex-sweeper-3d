@@ -4,6 +4,13 @@ import { HoneycombScene, BACKGROUND_THEMES } from './scene.js';
 import { SoundFX } from './audio.js';
 import { RaceSession, LOCAL_ROOM_CODE } from './multiplayer.js';
 import { AiRival, AI_LEVELS } from './aiRival.js';
+import {
+  TROLL_OPTIONS,
+  TROLL_COOLDOWN_MS,
+  TROLL_POPUP_MESSAGES,
+  getTrollById,
+  resolveTrollTarget,
+} from './trolls.js';
 
 const AI_DESC = {
   easy: '<strong>Easy AI:</strong> Relaxed pace, wanders a bit, and occasionally triggers bombs.',
@@ -114,13 +121,7 @@ const waitingCodeBlock = document.getElementById('waiting-code-block');
 const waitingRoomCodeEl = document.getElementById('waiting-room-code');
 const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
 const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
-const rosterYouIcon = document.getElementById('roster-you-icon');
-const rosterYouName = document.getElementById('roster-you-name');
-const rosterYouRole = document.getElementById('roster-you-role');
-const rosterOtherIcon = document.getElementById('roster-other-icon');
-const rosterOtherName = document.getElementById('roster-other-name');
-const rosterOtherStatus = document.getElementById('roster-other-status');
-const btnTransferHost = document.getElementById('btn-transfer-host');
+const rosterListEl = document.getElementById('roster-list');
 const waitingHostControls = document.getElementById('waiting-host-controls');
 const waitingDiffSelect = document.getElementById('waiting-diff-select');
 const btnHostStartRace = document.getElementById('btn-host-start-race');
@@ -129,16 +130,25 @@ const guestDiffLabel = document.getElementById('guest-diff-label');
 const guestWaitingBanner = document.getElementById('guest-waiting-banner');
 const raceLobbyStatus = document.getElementById('race-lobby-status');
 
-// Top-center live race bar & countdown
+// Top-center live race bar, Troll UI & countdown
 const raceBar = document.getElementById('race-bar');
-const raceYouIcon = document.getElementById('race-you-icon');
-const raceYouLabelEl = document.getElementById('race-you-label');
-const raceYouRoomsEl = document.getElementById('race-you-rooms');
-const raceRivalIcon = document.getElementById('race-rival-icon');
-const raceRivalLabelEl = document.getElementById('race-rival-label');
-const raceRivalRoomsEl = document.getElementById('race-rival-rooms');
+const racePlayersListEl = document.getElementById('race-players-list');
+const btnTrollToggle = document.getElementById('btn-troll-toggle');
 const btnLeaveRace = document.getElementById('btn-leave-race');
 const raceCountdownEl = document.getElementById('race-countdown');
+
+const trollMenuEl = document.getElementById('troll-menu');
+const trollMenuTitleEl = document.getElementById('troll-menu-title');
+const btnTrollClose = document.getElementById('btn-troll-close');
+const trollOptionsGridEl = document.getElementById('troll-options-grid');
+const trollTargetViewEl = document.getElementById('troll-target-view');
+const btnTrollBack = document.getElementById('btn-troll-back');
+const trollTargetSubtitleEl = document.getElementById('troll-target-subtitle');
+const trollTargetListEl = document.getElementById('troll-target-list');
+
+const trollAlertBannerEl = document.getElementById('troll-alert-banner');
+const trollFogOverlayEl = document.getElementById('troll-fog-overlay');
+const trollPopupsLayerEl = document.getElementById('troll-popups-layer');
 
 const overlayEnd = document.getElementById('overlay-end');
 const endBadge = document.getElementById('end-badge');
@@ -191,14 +201,47 @@ function saveProfile() {
   }
 }
 
-// Rival profile (synced live over multiplayer, or styled cleanly for AI)
-let rivalProfile = {
-  name: 'Player 2',
-  icon: DEFAULT_PROFILE_ICON,
+// Multi-player peer registry (supports 2–6 players cleanly!)
+const onlinePeers = new Map(); // peerId -> { id, name, icon, jacketColor, skinColor, hairColor, exploredCount, bombsHit }
+
+// AI Rival profile (used in VS AI mode)
+let aiProfile = {
+  name: 'AI (Medium)',
+  icon: '🤖',
   jacketColor: '#f43f5e',
   skinColor: '#f5cba7',
   hairColor: '#1e293b',
 };
+
+function ensureOnlinePeer(peerId) {
+  if (!peerId) return null;
+  if (!onlinePeers.has(peerId)) {
+    const idx = onlinePeers.size + 2;
+    onlinePeers.set(peerId, {
+      id: peerId,
+      name: `Player ${idx}`,
+      icon: DEFAULT_PROFILE_ICON,
+      jacketColor: ['#f43f5e', '#f59e0b', '#8b5cf6', '#10b981', '#0ea5e9'][(idx - 2) % 5],
+      skinColor: '#f5cba7',
+      hairColor: '#1e293b',
+      exploredCount: 0,
+      bombsHit: 0,
+    });
+  }
+  return onlinePeers.get(peerId);
+}
+
+function getPeerList() {
+  return [...onlinePeers.values()];
+}
+
+function getHostDisplayName() {
+  if (raceSession.role === 'host') return normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
+  const hostPeer = raceSession.hostId ? onlinePeers.get(raceSession.hostId) : null;
+  if (hostPeer) return normalizeDisplayName(hostPeer.name, 'Host');
+  const firstPeer = getPeerList()[0];
+  return firstPeer ? normalizeDisplayName(firstPeer.name, 'Host') : 'Host';
+}
 
 function applyProfileToUIAndScene() {
   playerProfile.name = normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
@@ -209,10 +252,6 @@ function applyProfileToUIAndScene() {
   if (document.activeElement !== profileNameInput) {
     profileNameInput.value = displayName;
   }
-
-  // Profile icon & display name appear only in Multiplayer (Waiting Room & live Race bar)
-  setAvatarBadge(rosterYouIcon, icon, playerProfile.jacketColor, true);
-  setAvatarBadge(raceYouIcon, icon, playerProfile.jacketColor, true);
 
   iconPickBtns.forEach((b) => b.classList.toggle('active', b.dataset.icon === icon));
   jacketSwatches.forEach((b) => b.classList.toggle('active', b.dataset.color === playerProfile.jacketColor));
@@ -232,12 +271,7 @@ function applyProfileToUIAndScene() {
 }
 
 function applyRivalAppearance() {
-  const col = rivalProfile.jacketColor || '#f43f5e';
-  const icon = rivalProfile.icon === '🤖' ? '🤖' : normalizeProfileIcon(rivalProfile.icon, DEFAULT_PROFILE_ICON);
-  scene3d.setCharacterAppearance('rival', rivalProfile);
-
-  setAvatarBadge(raceRivalIcon, icon, col, true);
-  setAvatarBadge(rosterOtherIcon, icon, col, true);
+  scene3d.setCharacterAppearance('rival', aiProfile);
 }
 
 // Game state
@@ -281,8 +315,17 @@ let aiRespawnTimer = null;
 let raceLockedCountdown = false;
 let countdownTimer = null;
 let myBombsHit = 0;
-let rivalDisplayedRoomsCount = 0;
-let rivalBombsHit = 0;
+let aiDisplayedRoomsCount = 0;
+
+// Live Multiplayer Troll state
+let trollMenuOpen = false;
+let pendingTrollId = null;
+let trollCooldownUntil = 0;
+let trollCooldownTickTimer = null;
+let slowMoUntil = 0;
+let trollAlertTimer = null;
+let trollFogTimer = null;
+let trollPopupsTimer = null;
 
 const raceSession = new RaceSession({
   onStatus: (text, state) => {
@@ -290,52 +333,105 @@ const raceSession = new RaceSession({
     raceLobbyStatus.className = `race-lobby-status ${state === 'error' ? 'error' : state === 'connected' ? 'connected' : ''}`;
   },
   onWaitingHost: () => {
+    onlinePeers.clear();
     inWaitingRoom = true;
     renderWaitingRoomState();
+  },
+  onPeerJoined: (peerId) => {
+    ensureOnlinePeer(peerId);
+    // Share our profile with the newcomer & send current lobby difficulty if we are Host
+    raceSession.send({ type: 'profile', profile: { ...playerProfile } });
+    if (raceSession.role === 'host') {
+      raceSession.send({
+        type: 'lobby-config',
+        difficultyId: waitingDiffId,
+        hostId: raceSession.hostId || raceSession.localClientId,
+      });
+    }
+    if (inWaitingRoom) renderWaitingRoomState();
+    if (raceMode && raceType === 'online') updateRaceHUD();
+    sfx.playSafeReveal(2);
+  },
+  onPeerLeft: (peerId) => {
+    const leaving = onlinePeers.get(peerId);
+    const leavingName = leaving ? leaving.name : 'A player';
+    onlinePeers.delete(peerId);
+
+    // If the logical Host disconnected and we are the Room Hub, reclaim Host automatically so nobody gets stuck!
+    if (peerId === raceSession.hostId && raceSession.isRoomHub) {
+      raceSession.setRole('host', raceSession.localClientId);
+      raceSession.send({
+        type: 'transfer-host',
+        newHostId: raceSession.localClientId,
+        difficultyId: waitingDiffId,
+      });
+      showToast(`${leavingName} left — Host returned to you.`, 'warn', 2800);
+    } else if (raceMode && raceType === 'online') {
+      showToast(`${leavingName} left the race.`, 'warn', 2600);
+    } else if (inWaitingRoom) {
+      showToast(`${leavingName} left the waiting room.`, 'warn', 2400);
+    }
+
+    if (trollMenuOpen) renderTrollMenu();
+    if (inWaitingRoom) renderWaitingRoomState();
+    if (raceMode && raceType === 'online') updateRaceHUD();
   },
   onConnected: (role) => {
     inWaitingRoom = true;
-    // Exchange profiles immediately!
     raceSession.send({ type: 'profile', profile: { ...playerProfile } });
     if (role === 'host') {
-      raceSession.send({ type: 'lobby-config', difficultyId: waitingDiffId });
+      raceSession.send({
+        type: 'lobby-config',
+        difficultyId: waitingDiffId,
+        hostId: raceSession.hostId || raceSession.localClientId,
+      });
     }
     renderWaitingRoomState();
-    sfx.playSafeReveal(2);
   },
-  onMessage: (msg) => {
+  onMessage: (msg, fromPeerId) => {
     if (!msg || typeof msg !== 'object') return;
+    const sender = fromPeerId ? ensureOnlinePeer(fromPeerId) : null;
 
-    if (msg.type === 'profile' && msg.profile) {
-      rivalProfile = {
-        name: normalizeDisplayName(msg.profile.name, 'Player 2'),
-        icon: normalizeProfileIcon(msg.profile.icon, DEFAULT_PROFILE_ICON),
-        jacketColor: msg.profile.jacketColor || '#f43f5e',
-        skinColor: msg.profile.skinColor || '#f5cba7',
-        hairColor: msg.profile.hairColor || '#1e293b',
-      };
-      applyRivalAppearance();
+    if (msg.type === 'profile' && msg.profile && sender) {
+      sender.name = normalizeDisplayName(msg.profile.name, sender.name);
+      sender.icon = normalizeProfileIcon(msg.profile.icon, DEFAULT_PROFILE_ICON);
+      sender.jacketColor = msg.profile.jacketColor || sender.jacketColor;
+      sender.skinColor = msg.profile.skinColor || sender.skinColor;
+      sender.hairColor = msg.profile.hairColor || sender.hairColor;
       updateRaceHUD();
       if (inWaitingRoom) renderWaitingRoomState();
+      if (trollMenuOpen) renderTrollMenu();
     } else if (msg.type === 'lobby-config') {
+      if (msg.hostId) {
+        raceSession.setRole(
+          msg.hostId === raceSession.localClientId ? 'host' : 'guest',
+          msg.hostId
+        );
+      }
       if (DIFFICULTIES[msg.difficultyId]) {
         waitingDiffId = msg.difficultyId;
         waitingDiffSelect.value = waitingDiffId;
-        renderWaitingRoomState();
       }
+      if (inWaitingRoom) renderWaitingRoomState();
     } else if (msg.type === 'transfer-host') {
-      // Other player just transferred Host control to US!
-      raceSession.setRole('host');
+      const targetId = msg.newHostId || raceSession.localClientId;
+      const iAmNewHost = targetId === raceSession.localClientId;
+      raceSession.setRole(iAmNewHost ? 'host' : 'guest', targetId);
       if (msg.difficultyId && DIFFICULTIES[msg.difficultyId]) {
         waitingDiffId = msg.difficultyId;
         waitingDiffSelect.value = waitingDiffId;
       }
       renderWaitingRoomState();
-      showToast('You are now the Host! Choose a difficulty and click Start Race.', 'safe', 3200);
-      sfx.playSafeReveal(3);
+      if (iAmNewHost) {
+        showToast('You are now the Host! Choose a difficulty and click Start Race.', 'safe', 3200);
+        sfx.playSafeReveal(3);
+      } else {
+        showToast(`${getHostDisplayName()} is now the Host.`, '', 2400);
+      }
     } else if (msg.type === 'back-to-waiting') {
       if (raceSession.connected) {
         clearTimers();
+        clearAllTrolls();
         raceMode = false;
         raceBar.classList.add('hidden');
         overlayEnd.classList.add('hidden');
@@ -350,30 +446,41 @@ const raceSession = new RaceSession({
       }
     } else if (msg.type === 'start') {
       beginSyncedRace(msg.difficultyId, msg.seed, 'online');
-    } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board) {
-      rivalDisplayedRoomsCount = msg.exploredCount ?? rivalDisplayedRoomsCount;
+    } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board && sender) {
+      sender.exploredCount = msg.exploredCount ?? sender.exploredCount;
       updateRaceHUD();
-    } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board) {
-      rivalBombsHit++;
-      showToast(`${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`, 'safe', 2800);
+      if (trollMenuOpen && pendingTrollId) renderTrollMenu();
+    } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board && sender) {
+      sender.bombsHit++;
+      showToast(`${sender.name} hit a bomb! 5s penalty before restarting at START.`, 'safe', 2800);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
       // Opponent remains hidden from your board
+    } else if (msg.type === 'troll' && raceMode && raceType === 'online' && !won && !gameOver) {
+      const troll = getTrollById(msg.trollId);
+      if (troll) {
+        const attackerName = sender
+          ? sender.name
+          : normalizeDisplayName(msg.senderName, 'An opponent');
+        applyIncomingTroll(troll, attackerName);
+      }
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
-      rivalDisplayedRoomsCount = msg.roomsCleared ?? rivalDisplayedRoomsCount;
+      if (sender) {
+        sender.exploredCount = msg.roomsCleared ?? sender.exploredCount;
+      }
       updateRaceHUD();
-      finishRace(false, msg.elapsedSec);
+      const winnerName = sender ? sender.name : normalizeDisplayName(msg.winnerName, 'Opponent');
+      finishRace(false, msg.elapsedSec, winnerName);
     }
   },
   onDisconnected: () => {
     if (raceMode && raceType === 'online') {
-      showToast(`${rivalDisplayName()} disconnected from the race.`, 'warn', 3500);
+      showToast('All other players disconnected from the race.', 'warn', 3500);
       leaveRaceMode(false);
     } else if (inWaitingRoom) {
-      if (raceSession.role === 'host') {
-        rivalProfile.name = 'Player 2';
-        rivalProfile.icon = DEFAULT_PROFILE_ICON;
+      onlinePeers.clear();
+      if (raceSession.isRoomHub) {
+        raceSession.setRole('host', raceSession.localClientId);
         renderWaitingRoomState();
-        showToast('Player 2 left the waiting room.', 'warn', 2600);
       } else {
         resetLobbyViews();
         switchRaceTab(raceSession.isLocalRoom ? 'local' : 'join');
@@ -431,15 +538,353 @@ function rivalDisplayName() {
     const label = AI_LEVELS[selectedAiLevel]?.label || 'Medium';
     return `AI (${label})`;
   }
-  return rivalProfile.name || 'Rival';
+  const peers = getPeerList();
+  if (peers.length === 1) return peers[0].name;
+  if (peers.length > 1) return `${peers.length} Opponents`;
+  return 'Rival';
+}
+
+function makeRacerPillEl({ icon, borderColor, name, rooms, isYou = false }) {
+  const pill = document.createElement('div');
+  pill.className = `racer-pill ${isYou ? 'racer-you' : 'racer-rival'}`;
+
+  const badge = document.createElement('span');
+  badge.className = 'profile-avatar-badge';
+  setAvatarBadge(badge, icon, borderColor, true);
+
+  const label = document.createElement('span');
+  label.textContent = name;
+
+  const count = document.createElement('strong');
+  count.textContent = `${rooms}`;
+
+  pill.append(badge, label, count);
+  return pill;
+}
+
+function updateTrollButtonState() {
+  const showTroll = raceMode && raceType === 'online' && !won && !gameOver && onlinePeers.size > 0;
+  btnTrollToggle.classList.toggle('hidden', !showTroll);
+  if (!showTroll) {
+    closeTrollMenu();
+    return;
+  }
+
+  const remainingMs = trollCooldownUntil - performance.now();
+  if (raceLockedCountdown) {
+    btnTrollToggle.disabled = true;
+    btnTrollToggle.textContent = '😈 Troll';
+  } else if (remainingMs > 0) {
+    btnTrollToggle.disabled = true;
+    btnTrollToggle.textContent = `😈 ${Math.ceil(remainingMs / 1000)}s`;
+  } else {
+    btnTrollToggle.disabled = false;
+    btnTrollToggle.textContent = '😈 Troll';
+  }
 }
 
 function updateRaceHUD() {
   if (!raceMode) return;
-  raceYouLabelEl.textContent = playerProfile.name || 'Player';
-  raceYouRoomsEl.textContent = `${visited.size}`;
-  raceRivalLabelEl.textContent = rivalDisplayName();
-  raceRivalRoomsEl.textContent = `${rivalDisplayedRoomsCount}`;
+  racePlayersListEl.innerHTML = '';
+
+  const youPill = makeRacerPillEl({
+    icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+    borderColor: playerProfile.jacketColor,
+    name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+    rooms: visited.size,
+    isYou: true,
+  });
+  racePlayersListEl.appendChild(youPill);
+
+  if (raceType === 'ai') {
+    const vs = document.createElement('span');
+    vs.className = 'race-vs';
+    vs.textContent = 'VS';
+    racePlayersListEl.appendChild(vs);
+
+    racePlayersListEl.appendChild(
+      makeRacerPillEl({
+        icon: aiProfile.icon || '🤖',
+        borderColor: aiProfile.jacketColor,
+        name: rivalDisplayName(),
+        rooms: aiDisplayedRoomsCount,
+      })
+    );
+  } else {
+    const peers = getPeerList();
+    if (peers.length === 1) {
+      const vs = document.createElement('span');
+      vs.className = 'race-vs';
+      vs.textContent = 'VS';
+      racePlayersListEl.appendChild(vs);
+    }
+    for (const peer of peers) {
+      racePlayersListEl.appendChild(
+        makeRacerPillEl({
+          icon: normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
+          borderColor: peer.jacketColor,
+          name: normalizeDisplayName(peer.name, 'Player'),
+          rooms: peer.exploredCount,
+        })
+      );
+    }
+  }
+
+  updateTrollButtonState();
+}
+
+// --- Live Multiplayer Troll System (auto-targets in 2P, lets you pick target in 3+P!) ---
+
+function closeTrollMenu() {
+  trollMenuOpen = false;
+  pendingTrollId = null;
+  trollMenuEl.classList.add('hidden');
+}
+
+function openTrollMenu() {
+  if (!raceMode || raceType !== 'online' || won || gameOver || raceLockedCountdown) return;
+  if (performance.now() < trollCooldownUntil) return;
+  trollMenuOpen = true;
+  pendingTrollId = null;
+  renderTrollMenu();
+  trollMenuEl.classList.remove('hidden');
+}
+
+function sendTrollToPeer(troll, targetPeer) {
+  if (!troll || !targetPeer || !raceMode || raceType !== 'online') return;
+  raceSession.send(
+    {
+      type: 'troll',
+      trollId: troll.id,
+      senderName: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+      senderIcon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+    },
+    targetPeer.id
+  );
+
+  trollCooldownUntil = performance.now() + TROLL_COOLDOWN_MS;
+  if (trollCooldownTickTimer) clearInterval(trollCooldownTickTimer);
+  trollCooldownTickTimer = setInterval(() => {
+    updateTrollButtonState();
+    if (performance.now() >= trollCooldownUntil) {
+      clearInterval(trollCooldownTickTimer);
+      trollCooldownTickTimer = null;
+      updateTrollButtonState();
+    }
+  }, 250);
+
+  closeTrollMenu();
+  updateTrollButtonState();
+  sfx.playTrollSent();
+  showToast(`😈 Sent ${troll.icon} ${troll.name} to ${targetPeer.name}!`, 'safe', 2800);
+}
+
+function handleTrollOptionClick(trollId) {
+  const troll = getTrollById(trollId);
+  if (!troll) return;
+  const resolution = resolveTrollTarget(getPeerList());
+  if (resolution.mode === 'none') {
+    closeTrollMenu();
+    return;
+  }
+  if (resolution.mode === 'direct') {
+    // Only 2 players total -> immediately troll the other player!
+    sendTrollToPeer(troll, resolution.target);
+    return;
+  }
+  // 3+ players total -> let the player choose which opponent gets trolled!
+  pendingTrollId = troll.id;
+  renderTrollMenu();
+}
+
+function renderTrollMenu() {
+  if (!trollMenuOpen) return;
+  const peers = getPeerList();
+  if (peers.length === 0) {
+    closeTrollMenu();
+    return;
+  }
+
+  if (!pendingTrollId) {
+    trollMenuTitleEl.textContent =
+      peers.length === 1 ? `😈 TROLL ${peers[0].name.toUpperCase()}` : '😈 PICK A TROLL';
+    trollOptionsGridEl.classList.remove('hidden');
+    trollTargetViewEl.classList.add('hidden');
+
+    trollOptionsGridEl.innerHTML = '';
+    for (const troll of TROLL_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'troll-option-btn';
+      btn.dataset.trollId = troll.id;
+
+      const top = document.createElement('div');
+      top.className = 'troll-option-top';
+      top.textContent = `${troll.icon} ${troll.name}`;
+
+      const desc = document.createElement('div');
+      desc.className = 'troll-option-desc';
+      desc.textContent = troll.desc;
+
+      btn.append(top, desc);
+      btn.addEventListener('click', () => handleTrollOptionClick(troll.id));
+      trollOptionsGridEl.appendChild(btn);
+    }
+    return;
+  }
+
+  // Multi-opponent target picker (3+ players!)
+  const selectedTroll = getTrollById(pendingTrollId);
+  if (!selectedTroll) {
+    pendingTrollId = null;
+    renderTrollMenu();
+    return;
+  }
+  trollMenuTitleEl.textContent = `${selectedTroll.icon} ${selectedTroll.name.toUpperCase()}`;
+  trollOptionsGridEl.classList.add('hidden');
+  trollTargetViewEl.classList.remove('hidden');
+  trollTargetSubtitleEl.textContent = `Select which player gets hit by ${selectedTroll.name}:`;
+
+  trollTargetListEl.innerHTML = '';
+  for (const peer of peers) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'troll-target-btn';
+    btn.dataset.targetPeerId = peer.id;
+
+    const left = document.createElement('span');
+    left.className = 'troll-target-left';
+
+    const badge = document.createElement('span');
+    badge.className = 'profile-avatar-badge';
+    setAvatarBadge(badge, peer.icon, peer.jacketColor, true);
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = peer.name;
+    left.append(badge, nameSpan);
+
+    const roomsSpan = document.createElement('span');
+    roomsSpan.className = 'troll-target-rooms';
+    roomsSpan.textContent = `${peer.exploredCount} rooms`;
+
+    btn.append(left, roomsSpan);
+    btn.addEventListener('click', () => sendTrollToPeer(selectedTroll, peer));
+    trollTargetListEl.appendChild(btn);
+  }
+}
+
+function showTrollAlertBanner(text, durationMs) {
+  trollAlertBannerEl.textContent = text;
+  trollAlertBannerEl.classList.remove('hidden');
+  if (trollAlertTimer) clearTimeout(trollAlertTimer);
+  trollAlertTimer = setTimeout(() => {
+    trollAlertBannerEl.classList.add('hidden');
+    trollAlertTimer = null;
+  }, durationMs);
+}
+
+function spawnTrollPopups(durationMs) {
+  trollPopupsLayerEl.innerHTML = '';
+  trollPopupsLayerEl.classList.remove('hidden');
+
+  const slots = [
+    { left: '16%', top: '24%' },
+    { left: '58%', top: '20%' },
+    { left: '24%', top: '58%' },
+    { left: '62%', top: '54%' },
+    { left: '40%', top: '38%' },
+  ];
+
+  TROLL_POPUP_MESSAGES.forEach((item, idx) => {
+    const card = document.createElement('div');
+    card.className = 'troll-fake-popup';
+    const slot = slots[idx % slots.length];
+    card.style.left = slot.left;
+    card.style.top = slot.top;
+
+    const head = document.createElement('div');
+    head.className = 'troll-popup-head';
+    const title = document.createElement('span');
+    title.textContent = item.title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'troll-popup-close';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      card.remove();
+      if (trollPopupsLayerEl.children.length === 0) {
+        trollPopupsLayerEl.classList.add('hidden');
+      }
+    });
+    head.append(title, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'troll-popup-body';
+    body.textContent = item.body;
+
+    card.append(head, body);
+    trollPopupsLayerEl.appendChild(card);
+  });
+
+  if (trollPopupsTimer) clearTimeout(trollPopupsTimer);
+  trollPopupsTimer = setTimeout(() => {
+    trollPopupsLayerEl.innerHTML = '';
+    trollPopupsLayerEl.classList.add('hidden');
+    trollPopupsTimer = null;
+  }, durationMs);
+}
+
+function applyIncomingTroll(troll, attackerName) {
+  const durMs = Math.round(troll.durationSec * 1000);
+  sfx.playTrollIncoming();
+  showTrollAlertBanner(
+    `😈 ${attackerName} hit you with ${troll.icon} ${troll.name} (${troll.durationSec}s)!`,
+    durMs
+  );
+
+  if (troll.id === 'spin' || troll.id === 'flip' || troll.id === 'disco') {
+    scene3d.triggerTrollEffect(troll.id, troll.durationSec);
+  } else if (troll.id === 'fog') {
+    scene3d.triggerTrollEffect('fog', troll.durationSec);
+    trollFogOverlayEl.classList.remove('hidden');
+    if (trollFogTimer) clearTimeout(trollFogTimer);
+    trollFogTimer = setTimeout(() => {
+      trollFogOverlayEl.classList.add('hidden');
+      trollFogTimer = null;
+    }, durMs);
+  } else if (troll.id === 'popups') {
+    spawnTrollPopups(durMs);
+  } else if (troll.id === 'slowmo') {
+    slowMoUntil = Math.max(slowMoUntil, performance.now() + durMs);
+  }
+}
+
+function clearAllTrolls() {
+  closeTrollMenu();
+  slowMoUntil = 0;
+  trollCooldownUntil = 0;
+  if (trollCooldownTickTimer) {
+    clearInterval(trollCooldownTickTimer);
+    trollCooldownTickTimer = null;
+  }
+  if (trollAlertTimer) {
+    clearTimeout(trollAlertTimer);
+    trollAlertTimer = null;
+  }
+  if (trollFogTimer) {
+    clearTimeout(trollFogTimer);
+    trollFogTimer = null;
+  }
+  if (trollPopupsTimer) {
+    clearTimeout(trollPopupsTimer);
+    trollPopupsTimer = null;
+  }
+  trollAlertBannerEl.classList.add('hidden');
+  trollFogOverlayEl.classList.add('hidden');
+  trollPopupsLayerEl.innerHTML = '';
+  trollPopupsLayerEl.classList.add('hidden');
+  scene3d.clearTrollEffects();
 }
 
 function clearTimers() {
@@ -498,11 +943,11 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   won = false;
   detonatedKey = null;
   myBombsHit = 0;
-  rivalBombsHit = 0;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
+  clearAllTrolls();
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
@@ -520,7 +965,11 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   scene3d.setRivalVisible(false);
 
   revealSafeRoom(board.startKey, { silent: true });
-  rivalDisplayedRoomsCount = visited.size;
+  aiDisplayedRoomsCount = visited.size;
+  for (const peer of onlinePeers.values()) {
+    peer.exploredCount = visited.size;
+    peer.bombsHit = 0;
+  }
 
   overlayEnd.classList.add('hidden');
   inspectBar.classList.add('hidden');
@@ -545,7 +994,7 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
 
   if (type === 'ai') {
     const aiColor = playerProfile.jacketColor === '#f43f5e' ? '#f59e0b' : '#f43f5e';
-    rivalProfile = {
+    aiProfile = {
       name: `AI (${AI_LEVELS[selectedAiLevel]?.label || 'Medium'})`,
       icon: '🤖',
       jacketColor: aiColor,
@@ -558,13 +1007,14 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
 
   if (type === 'ai') {
     aiRival = new AiRival(board, selectedAiLevel);
-    rivalDisplayedRoomsCount = aiRival.visited.size;
+    aiDisplayedRoomsCount = aiRival.visited.size;
   } else {
     aiRival = null;
   }
   updateRaceHUD();
 
   raceLockedCountdown = true;
+  updateTrollButtonState();
   let count = 3;
   raceCountdownEl.textContent = String(count);
   raceCountdownEl.classList.remove('hidden');
@@ -580,6 +1030,7 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
       sfx.playVictory();
       raceLockedCountdown = false;
       startedAt = performance.now();
+      updateTrollButtonState();
       if (raceType === 'ai' && aiRival) {
         scheduleNextAiMove();
       }
@@ -611,13 +1062,12 @@ function scheduleNextAiMove() {
       if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
 
       const outcome = aiRival.applyArrival(move.targetKey);
-      rivalDisplayedRoomsCount = aiRival.visited.size;
-      rivalBombsHit = aiRival.bombsHit;
+      aiDisplayedRoomsCount = aiRival.visited.size;
       updateRaceHUD();
 
       if (outcome === 'win') {
         const elapsed = (performance.now() - startedAt) / 1000;
-        finishRace(false, elapsed);
+        finishRace(false, elapsed, rivalDisplayName());
         return;
       }
 
@@ -647,6 +1097,8 @@ function leaveRaceMode(sendDisconnect = true) {
     raceSession.disconnect();
   }
   clearTimers();
+  clearAllTrolls();
+  onlinePeers.clear();
   raceMode = false;
   raceType = null;
   aiRival = null;
@@ -867,6 +1319,7 @@ function completeMoveStep(seg) {
             elapsedSec: elapsed,
             roomsCleared: visited.size,
             bombsHit: myBombsHit,
+            winnerName: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
           });
         }
         finishRace(true, elapsed);
@@ -942,15 +1395,17 @@ function triggerVictory() {
   showEndModal(true);
 }
 
-function finishRace(youWon, winnerElapsedSec) {
+function finishRace(youWon, winnerElapsedSec, winnerName = null) {
   if (won || gameOver) return;
   clearTimers();
+  clearAllTrolls();
   won = youWon;
   gameOver = !youWon;
   finishedElapsedSec = (performance.now() - startedAt) / 1000;
   if (youWon) sfx.playVictory();
   else sfx.playBlocked();
   syncAllVisuals();
+  updateTrollButtonState();
 
   const isHostOnline = raceType === 'online' && raceSession.role === 'host';
   const isAi = raceType === 'ai';
@@ -960,7 +1415,7 @@ function finishRace(youWon, winnerElapsedSec) {
   btnRetrySame.classList.add('hidden');
   btnPlayAgain.textContent = 'Exit to Solo';
 
-  const oppName = rivalDisplayName();
+  const oppName = winnerName || rivalDisplayName();
   if (youWon) {
     endBadge.textContent = '🏆 RACE VICTORY';
     endBadge.className = 'modal-badge victory';
@@ -1129,10 +1584,25 @@ function resetLobbyViews() {
   raceLobbyStatus.classList.add('hidden');
 }
 
+function transferHostTo(peerId) {
+  if (!raceSession.connected || raceSession.role !== 'host') return;
+  const target = onlinePeers.get(peerId);
+  if (!target) return;
+  raceSession.setRole('guest', peerId);
+  raceSession.send({
+    type: 'transfer-host',
+    newHostId: peerId,
+    difficultyId: waitingDiffId,
+  });
+  renderWaitingRoomState();
+  showToast(`Transferred Host to ${target.name}.`, '', 2600);
+}
+
 function renderWaitingRoomState() {
   if (!inWaitingRoom) return;
   const isHost = raceSession.role === 'host';
-  const connected = raceSession.connected;
+  const peers = getPeerList();
+  const connected = peers.length > 0;
   const isLocal = raceSession.isLocalRoom || raceSession.roomCode === LOCAL_ROOM_CODE;
   const diff = DIFFICULTIES[waitingDiffId] || DIFFICULTIES.medium;
 
@@ -1144,41 +1614,94 @@ function renderWaitingRoomState() {
   panelAi.classList.add('hidden');
   waitingRoomView.classList.remove('hidden');
 
-  waitingRoomBadge.textContent = isLocal ? 'LOCAL WAITING ROOM' : `ROOM: ${raceSession.roomCode || ''}`;
+  waitingRoomBadge.textContent = isLocal
+    ? `LOCAL WAITING ROOM (${peers.length + 1})`
+    : `ROOM: ${raceSession.roomCode || ''} (${peers.length + 1})`;
   waitingCodeBlock.classList.toggle('hidden', isLocal);
   if (!isLocal && raceSession.roomCode) {
     waitingRoomCodeEl.textContent = raceSession.roomCode;
   }
 
-  rosterYouName.textContent = `${normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME)} (You)`;
-  rosterYouRole.textContent = isHost ? 'Host' : 'Ready ✓';
-  rosterYouRole.className = 'roster-badge ready';
+  // Dynamically build multi-player roster (2–6 players!)
+  rosterListEl.innerHTML = '';
+
+  // 1. Local player's row
+  const myRow = document.createElement('div');
+  myRow.className = 'roster-row';
+  const myLeft = document.createElement('span');
+  const myBadge = document.createElement('span');
+  myBadge.className = 'profile-avatar-badge';
   setAvatarBadge(
-    rosterYouIcon,
+    myBadge,
     normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
     playerProfile.jacketColor,
     true
   );
+  const myNameSpan = document.createElement('span');
+  myNameSpan.textContent = `${normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME)} (You)`;
+  myLeft.append(myBadge, myNameSpan);
 
+  const myRoleBadge = document.createElement('span');
+  myRoleBadge.className = 'roster-badge ready';
+  myRoleBadge.textContent = isHost ? 'Host' : 'Ready ✓';
+  myRow.append(myLeft, myRoleBadge);
+  rosterListEl.appendChild(myRow);
+
+  // 2. Connected peers (or waiting placeholder if alone)
   if (connected) {
-    rosterOtherName.textContent = normalizeDisplayName(rivalProfile.name, 'Player 2');
-    setAvatarBadge(
-      rosterOtherIcon,
-      normalizeProfileIcon(rivalProfile.icon, DEFAULT_PROFILE_ICON),
-      rivalProfile.jacketColor || '#f43f5e',
-      true
-    );
-    rosterOtherStatus.textContent = isHost ? 'Connected ✓' : 'Host';
-    rosterOtherStatus.className = 'roster-badge ready';
-  } else {
-    rosterOtherName.textContent = 'Player 2';
-    setAvatarBadge(rosterOtherIcon, '?', '#475569', false);
-    rosterOtherStatus.textContent = 'Waiting...';
-    rosterOtherStatus.className = 'roster-badge waiting';
-  }
+    for (const peer of peers) {
+      const row = document.createElement('div');
+      row.className = 'roster-row';
 
-  // Host can transfer Host to the other player anytime once connected!
-  btnTransferHost.classList.toggle('hidden', !(isHost && connected));
+      const left = document.createElement('span');
+      const badge = document.createElement('span');
+      badge.className = 'profile-avatar-badge';
+      setAvatarBadge(
+        badge,
+        normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
+        peer.jacketColor || '#f43f5e',
+        true
+      );
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = normalizeDisplayName(peer.name, 'Player');
+      left.append(badge, nameSpan);
+
+      const right = document.createElement('div');
+      right.className = 'roster-right-actions';
+      if (isHost) {
+        const makeHostBtn = document.createElement('button');
+        makeHostBtn.type = 'button';
+        makeHostBtn.className = 'btn-mini';
+        makeHostBtn.textContent = 'Make Host';
+        makeHostBtn.title = `Transfer Host control to ${peer.name}`;
+        makeHostBtn.addEventListener('click', () => transferHostTo(peer.id));
+        right.appendChild(makeHostBtn);
+      }
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'roster-badge ready';
+      statusBadge.textContent = peer.id === raceSession.hostId ? 'Host' : 'Connected ✓';
+      right.appendChild(statusBadge);
+
+      row.append(left, right);
+      rosterListEl.appendChild(row);
+    }
+  } else {
+    const emptyRow = document.createElement('div');
+    emptyRow.className = 'roster-row';
+    const left = document.createElement('span');
+    const badge = document.createElement('span');
+    badge.className = 'profile-avatar-badge';
+    setAvatarBadge(badge, '?', '#475569', false);
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = 'Player 2';
+    left.append(badge, nameSpan);
+
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'roster-badge waiting';
+    statusBadge.textContent = 'Waiting...';
+    emptyRow.append(left, statusBadge);
+    rosterListEl.appendChild(emptyRow);
+  }
 
   // Host controls vs Guest controls
   waitingHostControls.classList.toggle('hidden', !isHost);
@@ -1189,9 +1712,11 @@ function renderWaitingRoomState() {
 
   if (isHost) {
     btnHostStartRace.disabled = !connected;
-    btnHostStartRace.textContent = connected ? 'Start Race' : 'Waiting for Player 2...';
+    btnHostStartRace.textContent = connected
+      ? `Start Race (${peers.length + 1} Players)`
+      : 'Waiting for Player 2...';
   } else {
-    guestWaitingBanner.textContent = `Waiting for ${rivalProfile.name || 'Host'} to start the race...`;
+    guestWaitingBanner.textContent = `Waiting for ${getHostDisplayName()} to start the race...`;
   }
 }
 
@@ -1323,16 +1848,23 @@ waitingDiffSelect.addEventListener('change', () => {
   raceHostDiffSelect.value = waitingDiffId;
   raceLocalDiffSelect.value = waitingDiffId;
   if (raceSession.connected) {
-    raceSession.send({ type: 'lobby-config', difficultyId: waitingDiffId });
+    raceSession.send({
+      type: 'lobby-config',
+      difficultyId: waitingDiffId,
+      hostId: raceSession.hostId || raceSession.localClientId,
+    });
   }
 });
 
-btnTransferHost.addEventListener('click', () => {
-  if (!raceSession.connected || raceSession.role !== 'host') return;
-  raceSession.setRole('guest');
-  raceSession.send({ type: 'transfer-host', difficultyId: waitingDiffId });
-  renderWaitingRoomState();
-  showToast(`Transferred Host to ${rivalProfile.name || 'Player 2'}.`, '', 2600);
+btnTrollToggle.addEventListener('click', () => {
+  if (trollMenuOpen) closeTrollMenu();
+  else openTrollMenu();
+});
+
+btnTrollClose.addEventListener('click', () => closeTrollMenu());
+btnTrollBack.addEventListener('click', () => {
+  pendingTrollId = null;
+  renderTrollMenu();
 });
 
 btnHostStartRace.addEventListener('click', () => {
@@ -1347,6 +1879,7 @@ btnWaitingBack.addEventListener('click', () => {
   const wasLocal = raceSession.isLocalRoom;
   const wasHost = raceSession.role === 'host';
   raceSession.disconnect();
+  onlinePeers.clear();
   resetLobbyViews();
   switchRaceTab(wasLocal ? 'local' : wasHost ? 'host' : 'join');
 });
@@ -1419,6 +1952,7 @@ btnRematch.addEventListener('click', () => {
 btnBackWaiting.addEventListener('click', () => {
   if (!raceSession.connected || raceSession.role !== 'host') return;
   clearTimers();
+  clearAllTrolls();
   raceMode = false;
   raceBar.classList.add('hidden');
   overlayEnd.classList.add('hidden');
@@ -1590,6 +2124,8 @@ window.addEventListener('keydown', (e) => {
     if (!raceMode) startNewGame(diffSelect.value);
   } else if (code === 'KeyK' || e.key === '?') {
     setControlsExpanded(!controlsExpanded);
+  } else if (code === 'Escape' && trollMenuOpen) {
+    closeTrollMenu();
   } else if (code === 'Escape' && controlsExpanded) {
     setControlsExpanded(false);
   } else if (e.key === '+' || e.key === '=') {
@@ -1628,7 +2164,9 @@ function animate(now) {
   let jumpProgress = 0;
   if (moveSegment && !gameOver && !won) {
     isJumping = true;
-    const jumpSpeed = moveSegment.entersUnvisited ? 2.8 : 3.9;
+    const isSlowMo = now < slowMoUntil;
+    const baseSpeed = moveSegment.entersUnvisited ? 2.8 : 3.9;
+    const jumpSpeed = isSlowMo ? baseSpeed * 0.36 : baseSpeed;
     moveSegment.progress += dt * jumpSpeed;
 
     const dx = moveSegment.toPos.x - moveSegment.fromPos.x;
@@ -1647,7 +2185,8 @@ function animate(now) {
       const t = moveSegment.progress;
       jumpProgress = t;
       const smooth = t * t * (3 - 2 * t);
-      const jumpY = Math.sin(Math.PI * t) * 4.1;
+      const jumpPeak = isSlowMo ? 6.2 : 4.1;
+      const jumpY = Math.sin(Math.PI * t) * jumpPeak;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;
       scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, jumpY);

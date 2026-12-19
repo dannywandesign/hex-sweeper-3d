@@ -714,6 +714,19 @@ export class HoneycombScene {
     this.fxLight = new THREE.PointLight('#ef4444', 0, 28, 1.2);
     this.scene.add(this.fxLight);
 
+    this.discoLight = new THREE.PointLight('#ff00ff', 0, 180, 1.0);
+    this.discoLight.position.set(0, 26, 0);
+    this.scene.add(this.discoLight);
+
+    // Temporary, non-game-breaking multiplayer troll visual effects
+    this.trollEffects = {
+      spinRemaining: 0,
+      flipRemaining: 0,
+      flipRoll: 0,
+      fogRemaining: 0,
+      discoRemaining: 0,
+    };
+
     // Lazily cached per-theme board texture packs (floor badges + vault lids match active theme!)
     this.themeTexturePacks = new Map();
     this._lastSyncState = null;
@@ -2485,6 +2498,32 @@ export class HoneycombScene {
     }
   }
 
+  triggerTrollEffect(effectId, durationSec = 5.5) {
+    const dur = Math.max(1, Number(durationSec) || 5.5);
+    if (effectId === 'spin') {
+      this.trollEffects.spinRemaining = Math.max(this.trollEffects.spinRemaining, dur);
+    } else if (effectId === 'flip') {
+      this.trollEffects.flipRemaining = Math.max(this.trollEffects.flipRemaining, dur);
+    } else if (effectId === 'fog') {
+      this.trollEffects.fogRemaining = Math.max(this.trollEffects.fogRemaining, dur);
+    } else if (effectId === 'disco') {
+      this.trollEffects.discoRemaining = Math.max(this.trollEffects.discoRemaining, dur);
+    }
+  }
+
+  clearTrollEffects() {
+    this.trollEffects.spinRemaining = 0;
+    this.trollEffects.flipRemaining = 0;
+    this.trollEffects.flipRoll = 0;
+    this.trollEffects.fogRemaining = 0;
+    this.trollEffects.discoRemaining = 0;
+    this.discoLight.intensity = 0;
+    const theme = BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default;
+    if (this.scene.fog) {
+      this.scene.fog.density = theme.fogDensity;
+    }
+  }
+
   update(
     dt,
     elapsed,
@@ -2588,10 +2627,32 @@ export class HoneycombScene {
       }
     }
 
-    // Smooth camera interpolation
+    // Smooth camera interpolation + temporary non-game-breaking troll effects
     const damp = Math.min(1, dt * 10);
     this.camDistance += (this.camDistanceDesired - this.camDistance) * damp;
     this.camTarget.lerp(this.camTargetDesired, damp);
+
+    const te = this.trollEffects;
+    if (te.spinRemaining > 0) {
+      te.spinRemaining = Math.max(0, te.spinRemaining - dt);
+      this.camAzimuth += dt * 3.6;
+    }
+
+    if (te.flipRemaining > 0) {
+      te.flipRemaining = Math.max(0, te.flipRemaining - dt);
+    }
+    const targetFlipRoll = te.flipRemaining > 0 ? Math.PI : 0;
+    te.flipRoll += (targetFlipRoll - te.flipRoll) * Math.min(1, dt * 7);
+
+    const activeTheme = BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default;
+    if (te.fogRemaining > 0) {
+      te.fogRemaining = Math.max(0, te.fogRemaining - dt);
+      if (this.scene.fog) {
+        this.scene.fog.density = 0.0135 + Math.sin(elapsed * 5) * 0.002;
+      }
+    } else if (this.scene.fog && Math.abs(this.scene.fog.density - activeTheme.fogDensity) > 0.00005) {
+      this.scene.fog.density += (activeTheme.fogDensity - this.scene.fog.density) * Math.min(1, dt * 6);
+    }
 
     let sx = 0;
     let sy = 0;
@@ -2602,6 +2663,17 @@ export class HoneycombScene {
       sy = (Math.random() - 0.5) * amt;
     }
 
+    if (te.discoRemaining > 0) {
+      te.discoRemaining = Math.max(0, te.discoRemaining - dt);
+      this.discoLight.color.setHSL((elapsed * 1.45) % 1, 0.95, 0.56);
+      this.discoLight.position.set(Math.cos(elapsed * 4.2) * 26, 26, Math.sin(elapsed * 4.2) * 26);
+      this.discoLight.intensity = 42;
+      sx += (Math.random() - 0.5) * 1.35;
+      sy += (Math.random() - 0.5) * 1.35;
+    } else if (this.discoLight.intensity > 0) {
+      this.discoLight.intensity = 0;
+    }
+
     const horiz = this.camDistance * Math.sin(this.camPolar);
     const camX = this.camTarget.x + horiz * Math.sin(this.camAzimuth) + sx;
     const camY = this.camDistance * Math.cos(this.camPolar) + sy;
@@ -2609,6 +2681,9 @@ export class HoneycombScene {
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.camTarget.x, 0.3, this.camTarget.z);
+    if (Math.abs(te.flipRoll) > 0.001) {
+      this.camera.rotateZ(te.flipRoll);
+    }
 
     this.renderer.render(this.scene, this.camera);
   }

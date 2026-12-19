@@ -89,21 +89,31 @@
       </div>
     </aside>
 
-    <!-- Top-Center Live Race Bar -->
+    <!-- Top-Center Live Race Bar (supports 2–6 players + live Multiplayer Troll menu!) -->
     <div id="race-bar" class="race-bar hidden">
-      <div class="racer-pill racer-you">
-        <span id="race-you-icon" class="profile-avatar-badge">⬡</span>
-        <span id="race-you-label">Player</span>
-        <strong id="race-you-rooms">0</strong>
-      </div>
-      <span class="race-vs">VS</span>
-      <div class="racer-pill racer-rival">
-        <span id="race-rival-icon" class="profile-avatar-badge">⚡</span>
-        <span id="race-rival-label">RIVAL</span>
-        <strong id="race-rival-rooms">0</strong>
-      </div>
+      <div id="race-players-list" class="race-players-list"></div>
+      <button id="btn-troll-toggle" class="btn btn-troll btn-xs hidden" title="Send a prank to another player!">😈 Troll</button>
       <button id="btn-leave-race" class="btn btn-ghost btn-xs">Leave</button>
     </div>
+
+    <!-- Live Multiplayer Troll Popover (auto-targets in 2P, lets you pick target in 3+P!) -->
+    <div id="troll-menu" class="troll-menu hidden" role="dialog" aria-label="Multiplayer Troll Menu">
+      <div class="troll-menu-header">
+        <span id="troll-menu-title" class="troll-menu-title">😈 PICK A TROLL</span>
+        <button id="btn-troll-close" class="btn btn-ghost btn-xs" aria-label="Close troll menu">✕</button>
+      </div>
+      <div id="troll-options-grid" class="troll-options-grid"></div>
+      <div id="troll-target-view" class="troll-target-view hidden">
+        <button id="btn-troll-back" class="btn btn-secondary btn-xs">← Back to Trolls</button>
+        <div id="troll-target-subtitle" class="troll-target-subtitle">Choose who gets trolled:</div>
+        <div id="troll-target-list" class="troll-target-list"></div>
+      </div>
+    </div>
+
+    <!-- Incoming Troll Visual FX Layers (strictly non-game-breaking & temporary!) -->
+    <div id="troll-alert-banner" class="troll-alert-banner hidden" aria-live="polite"></div>
+    <div id="troll-fog-overlay" class="troll-fog-overlay hidden" aria-hidden="true"></div>
+    <div id="troll-popups-layer" class="troll-popups-layer hidden"></div>
 
     <!-- Top-Right HUD: Profile, Race Mode, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
@@ -386,25 +396,7 @@
               </div>
             </div>
 
-            <div class="roster-card">
-              <div class="roster-row">
-                <span>
-                  <span id="roster-you-icon" class="profile-avatar-badge">⬡</span>
-                  <span id="roster-you-name">Player (You)</span>
-                </span>
-                <span id="roster-you-role" class="roster-badge ready">Host</span>
-              </div>
-              <div class="roster-row">
-                <span>
-                  <span id="roster-other-icon" class="profile-avatar-badge">⬡</span>
-                  <span id="roster-other-name">Player 2</span>
-                </span>
-                <div class="roster-right-actions">
-                  <button id="btn-transfer-host" class="btn-mini hidden" title="Transfer Host control to this player">Make Host</button>
-                  <span id="roster-other-status" class="roster-badge waiting">Waiting...</span>
-                </div>
-              </div>
-            </div>
+            <div id="roster-list" class="roster-card"></div>
 
             <!-- Host Controls (visible ONLY to current Host!) -->
             <div id="waiting-host-controls" class="race-panel-inner">

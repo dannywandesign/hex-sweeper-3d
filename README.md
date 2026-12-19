@@ -30,11 +30,12 @@ Click **Profile** in the top-right corner to customize and save:
 Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.
 
 ## Multiplayer & VS AI Race Mode
-Click **Race Mode** in the top-right corner to race head-to-head on the exact same maze with separate fog of war:
-- **Local Room:** First person in automatically becomes **Host** and enters the Waiting Room; the second player on the same Wi-Fi/device joins automatically. The Host can edit maze difficulty, click **Make Host** to transfer Host control to the other player anytime, and click **Start Race** when ready.
+Click **Race Mode** in the top-right corner to race head-to-head (2–6 players in Local/Private rooms, or 1v1 vs AI) on the exact same maze with separate fog of war:
+- **Local Room:** First person in automatically becomes **Host** and enters the Waiting Room; additional players on the same Wi-Fi/device join automatically. The Host can edit maze difficulty, click **Make Host** to transfer Host control to any other player anytime, and click **Start Race** when ready.
 - **Host / Join (Private Room):** Create a private `HEX-XXXX` Room Code or `?race=...` Invite Link for online peer-to-peer WebRTC play in the same Host-controlled Waiting Room.
 - **VS AI (`Easy` / `Medium` / `Hard`):** Race a Minesweeper-deducing AI opponent with its own fog of war across any difficulty.
 - **Hidden Opponent Boards:** Opponents (both online players and AI) stay hidden from your 3D honeycomb so nobody can copy routes, while the top-center race bar tracks room progress live in real time.
+- **Live Multiplayer Troll Button (`😈 Troll`):** During active multiplayer races, click **😈 Troll** in the top bar to pick from 6 temporary, non-game-breaking pranks (`Camera Spin`, `Upside Down`, `Mystery Fog`, `Pop-Up Spam`, `Disco Quake`, `Slow-Mo Jumps`). With 2 players it hits the other player immediately; with 3+ players you can pick exactly which opponent gets trolled!
 
 ## Controls
 - **Left-Click** — Jump to an explored room or open an adjacent sealed `?` room
