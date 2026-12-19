@@ -501,10 +501,10 @@ export class HoneycombScene {
     const doorSlabGeo = new THREE.BoxGeometry(DOOR_WIDTH - 0.04, DOOR_HEIGHT - 0.04, 0.14);
     const doorSeamGeo = new THREE.BoxGeometry(0.06, DOOR_HEIGHT - 0.08, 0.16);
 
-    // 100% uniform LED top rim bar & uniform door highlight bars (exact same height & size everywhere!)
+    // 100% uniform LED top rim bar & subtle architectural door frame strips
     const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
-    const doorLintelStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.09, WALL_THICKNESS + 0.06);
-    const doorFloorStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.06, WALL_THICKNESS + 0.08);
+    const doorLintelStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.055, WALL_THICKNESS + 0.035);
+    const doorFloorStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.04, WALL_THICKNESS + 0.04);
     const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
     const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
 
@@ -995,19 +995,19 @@ export class HoneycombScene {
       });
       door.rimMat.color.set(rimColor);
 
-      // Consistent doorway indicator color (clearly shows open vs sealed vs flagged vs Exit doors)
+      // Subtle, understated architectural doorway frame indicators (clear without loud neon color)
       if (aDet || bDet) {
-        door.doorIndicatorMat.color.set('#ef4444');
+        door.doorIndicatorMat.color.set('#b83b44');
       } else if (door.sideA === board.goalKey || door.sideB === board.goalKey) {
-        door.doorIndicatorMat.color.set('#fbbf24');
+        door.doorIndicatorMat.color.set('#9e813f');
       } else if (flags.has(door.sideA) || flags.has(door.sideB)) {
-        door.doorIndicatorMat.color.set('#ef4444');
+        door.doorIndicatorMat.color.set('#8f3943');
       } else if (door.isOpen) {
-        door.doorIndicatorMat.color.set('#34d399');
+        door.doorIndicatorMat.color.set('#5c7694');
       } else if (aVis || bVis) {
-        door.doorIndicatorMat.color.set('#38bdf8');
+        door.doorIndicatorMat.color.set('#3d5470');
       } else {
-        door.doorIndicatorMat.color.set('#142742');
+        door.doorIndicatorMat.color.set('#1a283d');
       }
     }
 

@@ -171,13 +171,6 @@ select:focus {
   white-space: nowrap;
 }
 
-.btn-flag-active {
-  background: rgba(220, 38, 38, 0.85) !important;
-  border-color: #fca5a5 !important;
-  color: #ffffff !important;
-  box-shadow: 0 0 12px rgba(239, 68, 68, 0.5);
-}
-
 .time-card {
   background: rgba(15, 23, 42, 0.82);
   border: 1px solid rgba(56, 189, 248, 0.24);

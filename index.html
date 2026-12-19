@@ -68,7 +68,6 @@
     <!-- Top-Right HUD: Clean Minimal Controls -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
-        <button id="btn-flag-mode" class="btn btn-icon" title="Toggle Click-to-Flag Mode (F)">⚑ Flag: OFF</button>
         <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
       </div>
@@ -96,7 +95,6 @@
           </div>
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
-            <div class="kb-row"><kbd>F</kbd><span>Toggle Click-to-Flag mode (great for trackpads)</span></div>
             <div class="kb-row"><kbd>C</kbd><span>Reset / recenter overhead camera</span></div>
             <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate overhead view left / right</span></div>
             <div class="kb-row"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom camera in / out</span></div>
@@ -133,7 +131,7 @@
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Move:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to walk your piece there through the doors.</li>
           <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
-          <li><strong>Flag Bomb Rooms:</strong> Right-click (or toggle <kbd>F</kbd> Flag Mode) to place a red 3D bomb flag so you can't click into it by mistake.</li>
+          <li><strong>Flag Bomb Rooms:</strong> Right-click any sealed <strong class="c-cyan">?</strong> room to place a red 3D bomb flag so you can't click into it by mistake.</li>
         </ul>
         <div class="modal-actions">
           <button id="btn-play" class="btn btn-primary btn-lg">Start Navigating</button>

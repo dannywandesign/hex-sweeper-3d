@@ -8,7 +8,6 @@ const viewport = document.getElementById('viewport');
 const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
-const btnFlagMode = document.getElementById('btn-flag-mode');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
@@ -47,7 +46,6 @@ let won = false;
 let detonatedKey = null;
 let startedAt = 0;
 let finishedElapsedSec = 0;
-let flagMode = false;
 let controlsExpanded = false;
 let startedModalOpen = true;
 
@@ -167,13 +165,6 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
 function handleRoomClick(cellKey) {
   if (!board || gameOver || won || startedModalOpen || !cellKey) return;
   if (moveSegment && moveSegment.entersUnvisited) return;
-
-  if (flagMode) {
-    if (!visited.has(cellKey)) {
-      toggleFlag(cellKey);
-      return;
-    }
-  }
 
   const isVis = visited.has(cellKey);
   const isFront = isFrontierCell(cellKey);
@@ -295,12 +286,6 @@ function toggleFlag(cellKey) {
   refreshHover();
 }
 
-function setFlagMode(next) {
-  flagMode = next;
-  btnFlagMode.textContent = flagMode ? '⚑ Flag: ON' : '⚑ Flag: OFF';
-  btnFlagMode.classList.toggle('btn-flag-active', flagMode);
-}
-
 function setControlsExpanded(next) {
   controlsExpanded = next;
   controlsDrawer.classList.toggle('hidden', !controlsExpanded);
@@ -402,9 +387,7 @@ function refreshHover() {
     status = 'frontier';
     viewport.classList.add('can-click');
     hoverStatusEl.className = 'hover-status';
-    hoverStatusEl.textContent = flagMode
-      ? '⚑ Flag Mode Active — Left-Click to Flag Bomb'
-      : 'Sealed Room (?) — Left-Click to Move & Open • Right-Click to Flag';
+    hoverStatusEl.textContent = 'Sealed Room (?) — Left-Click to Move & Open • Right-Click to Flag';
   } else {
     status = 'visited';
     viewport.classList.add('can-click');
@@ -428,7 +411,6 @@ btnPlay.addEventListener('click', () => {
 
 btnNew.addEventListener('click', () => startNewGame(diffSelect.value));
 diffSelect.addEventListener('change', () => startNewGame(diffSelect.value));
-btnFlagMode.addEventListener('click', () => setFlagMode(!flagMode));
 btnRecenter.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
 btnToggleControls.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
 btnCloseControls.addEventListener('click', () => setControlsExpanded(false));
@@ -538,10 +520,7 @@ window.addEventListener('keydown', (e) => {
 
   keysHeld.add(code);
 
-  if (code === 'KeyF') {
-    setFlagMode(!flagMode);
-    refreshHover();
-  } else if (code === 'KeyC') {
+  if (code === 'KeyC') {
     scene3d.resetCamera({ instant: false });
   } else if (code === 'KeyR') {
     startNewGame(diffSelect.value);
