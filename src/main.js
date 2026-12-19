@@ -16,7 +16,6 @@ const viewport = document.getElementById('viewport');
 const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
 const btnPlay = document.getElementById('btn-play');
-const btnStartRace = document.getElementById('btn-start-race');
 const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
@@ -712,7 +711,7 @@ function toggleFlag(cellKey) {
 function toggleTransparency() {
   playerTransparent = scene3d.setPlayerTransparency(!playerTransparent);
   showToast(
-    `Player Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
+    `Character Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
     '',
     2000
   );
@@ -942,7 +941,6 @@ btnPlay.addEventListener('click', () => {
   overlayStart.classList.add('hidden');
 });
 
-btnStartRace.addEventListener('click', () => openRaceLobby('host'));
 btnRace.addEventListener('click', () => openRaceLobby('host'));
 
 tabHost.addEventListener('click', () => switchRaceTab('host'));

@@ -575,17 +575,19 @@ export class HoneycombScene {
 
   setPlayerTransparency(enabled) {
     this.playerTransparent = Boolean(enabled);
-    const opacity = this.playerTransparent ? 0.52 : 1.0;
-    const haloOpacity = this.playerTransparent ? 0.45 : 0.78;
+    const opacity = this.playerTransparent ? 0.5 : 1.0;
+    const haloOpacity = this.playerTransparent ? 0.45 : 0.82;
 
     for (const piece of [this.character, this.rivalCharacter]) {
       if (!piece || !piece.userData) continue;
       for (const mat of piece.userData.charMaterials) {
         mat.transparent = this.playerTransparent;
         mat.opacity = opacity;
+        mat.depthWrite = true;
         mat.needsUpdate = true;
       }
       piece.userData.halo.material.opacity = haloOpacity;
+      piece.userData.halo.material.needsUpdate = true;
     }
     return this.playerTransparent;
   }
@@ -839,6 +841,9 @@ export class HoneycombScene {
 
   setRivalVisible(visible) {
     this.rivalCharacter.visible = Boolean(visible);
+    if (visible) {
+      this.setPlayerTransparency(this.playerTransparent);
+    }
   }
 
   setRivalTransform(x, z, yaw, jumpY = 0) {

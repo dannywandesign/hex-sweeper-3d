@@ -27,7 +27,7 @@ export const DIFFICULTIES = {
   },
   honeycomb: {
     id: 'honeycomb',
-    label: 'Honeycomb (127 Rooms)',
+    label: 'Extra Large (127 Rooms)',
     radius: 6,
     mineRatio: 0.26,
     minDeductions: 14,
