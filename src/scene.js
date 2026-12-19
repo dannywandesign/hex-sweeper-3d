@@ -496,10 +496,8 @@ export class HoneycombScene {
     const doorSlabGeo = new THREE.BoxGeometry(DOOR_WIDTH - 0.04, DOOR_HEIGHT - 0.04, 0.14);
     const doorSeamGeo = new THREE.BoxGeometry(0.06, DOOR_HEIGHT - 0.08, 0.16);
 
-    // 100% uniform LED top rim bar & subtle architectural door frame strips
+    // 100% uniform LED top rim bar
     const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
-    const doorLintelStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.055, WALL_THICKNESS + 0.035);
-    const doorFloorStripGeo = new THREE.BoxGeometry(DOOR_WIDTH, 0.04, WALL_THICKNESS + 0.04);
     const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
     const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
 
@@ -704,20 +702,10 @@ export class HoneycombScene {
         doorGroup.add(lintel);
 
         // Uniform top hex wall rim bar (exact same height & thickness as outer walls)
-        const rimMat = new THREE.MeshBasicMaterial({ color: '#1b3556' });
+        const rimMat = new THREE.MeshBasicMaterial({ color: '#1a283c' });
         const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
         topRim.position.y = WALL_HEIGHT + 0.045;
         doorGroup.add(topRim);
-
-        // Clear, consistent door indicator bars (identical length, height & width on every doorway!)
-        const doorIndicatorMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
-        const lintelStrip = new THREE.Mesh(doorLintelStripGeo, doorIndicatorMat);
-        lintelStrip.position.y = DOOR_HEIGHT + 0.045;
-        doorGroup.add(lintelStrip);
-
-        const floorStrip = new THREE.Mesh(doorFloorStripGeo, doorIndicatorMat);
-        floorStrip.position.y = 0.03;
-        doorGroup.add(floorStrip);
 
         // Vertically retracting blast door (drops cleanly into floor -> NEVER protrudes into neighbor rooms!)
         const doorPivot = new THREE.Group();
@@ -748,7 +736,6 @@ export class HoneycombScene {
           sideB: nKey,
           doorPivot,
           rimMat,
-          doorIndicatorMat,
           isOpen: false,
           openProgress: 0,
         });
@@ -765,7 +752,10 @@ export class HoneycombScene {
     this.hoverRing.visible = false;
     this.boardGroup.add(this.hoverRing);
 
-    // 5. Add player character piece
+    // 5. Add player character piece (restore visibility on new board / retry)
+    this.character.visible = true;
+    this.characterLight.intensity = 4.5;
+    this.shockwaveRing = null;
     this.boardGroup.add(this.character);
   }
 
@@ -966,7 +956,7 @@ export class HoneycombScene {
       edge.rimMat.color.set(col === '#1a283c' ? '#24364f' : col);
     }
 
-    // 3. Update interior doorway rims & consistent door indicator bars
+    // 3. Update interior doorway rims
     for (const door of this.doors.values()) {
       const aVis = visited.has(door.sideA);
       const bVis = visited.has(door.sideB);
@@ -982,21 +972,6 @@ export class HoneycombScene {
         detonatedKey,
       });
       door.rimMat.color.set(rimColor);
-
-      // Subtle, understated architectural doorway frame indicators (clear without loud neon color)
-      if (aDet || bDet) {
-        door.doorIndicatorMat.color.set('#b83b44');
-      } else if (door.sideA === board.goalKey || door.sideB === board.goalKey) {
-        door.doorIndicatorMat.color.set('#9e813f');
-      } else if (flags.has(door.sideA) || flags.has(door.sideB)) {
-        door.doorIndicatorMat.color.set('#8f3943');
-      } else if (door.isOpen) {
-        door.doorIndicatorMat.color.set('#5c7694');
-      } else if (aVis || bVis) {
-        door.doorIndicatorMat.color.set('#3d5470');
-      } else {
-        door.doorIndicatorMat.color.set('#1a283d');
-      }
     }
 
     // 4. Update corner post caps to seamlessly match subtle wall rims
@@ -1018,31 +993,102 @@ export class HoneycombScene {
     if (!cell) return;
     const { x, z } = hexToWorld(cell.q, cell.r);
 
+    // Explode the player character piece!
+    this.character.visible = false;
+    this.characterLight.intensity = 0;
+
     this.fxLight.position.set(x, 3.2, z);
     this.fxLight.color.set('#ff3b30');
-    this.fxLight.intensity = 18;
-    this.shakeTime = 0.85;
-    this.shakeIntensity = 0.75;
+    this.fxLight.intensity = 24;
+    this.shakeTime = 1.05;
+    this.shakeIntensity = 0.95;
 
-    const geo = new THREE.OctahedronGeometry(0.28, 0);
-    for (let i = 0; i < 42; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? '#ef4444' : '#fbbf24',
-        transparent: true,
-        opacity: 1,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, 1.4, z);
+    // Expanding glowing blast shockwave ring
+    const ringGeo = new THREE.RingGeometry(0.45, 1.0, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#ff6b35',
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.set(x, 0.25, z);
+    this.boardGroup.add(ringMesh);
+    this.shockwaveRing = { mesh: ringMesh, life: 1.0 };
+
+    // 1. Tumbling 3D player character fragments (helmet, armor chunks, cyan visor/beacon shards)
+    const pieceSpecs = [
+      { geo: new THREE.DodecahedronGeometry(0.32, 0), color: '#f8fafc', y: 1.85 },
+      { geo: new THREE.BoxGeometry(0.36, 0.44, 0.26), color: '#e2e8f0', y: 1.1 },
+      { geo: new THREE.BoxGeometry(0.32, 0.38, 0.24), color: '#cbd5e1', y: 0.9 },
+      { geo: new THREE.BoxGeometry(0.34, 0.24, 0.3), color: '#1e293b', y: 0.45 },
+      { geo: new THREE.BoxGeometry(0.34, 0.24, 0.3), color: '#0f172a', y: 0.45 },
+      { geo: new THREE.BoxGeometry(0.32, 0.16, 0.22), color: '#00f5ff', y: 1.9, emissive: true },
+      { geo: new THREE.OctahedronGeometry(0.24, 0), color: '#67e8f9', y: 2.5, emissive: true },
+      { geo: new THREE.TetrahedronGeometry(0.28, 0), color: '#e2e8f0', y: 1.3 },
+      { geo: new THREE.TetrahedronGeometry(0.26, 0), color: '#38bdf8', y: 1.5, emissive: true },
+      { geo: new THREE.TetrahedronGeometry(0.26, 0), color: '#f8fafc', y: 1.2 },
+    ];
+
+    for (const spec of pieceSpecs) {
+      const mat = spec.emissive
+        ? new THREE.MeshBasicMaterial({ color: spec.color, transparent: true, opacity: 1 })
+        : new THREE.MeshStandardMaterial({
+            color: spec.color,
+            emissive: '#ef4444',
+            emissiveIntensity: 0.45,
+            roughness: 0.35,
+            metalness: 0.5,
+            transparent: true,
+            opacity: 1,
+          });
+      const mesh = new THREE.Mesh(spec.geo, mat);
+      mesh.position.set(x, spec.y, z);
       const a = Math.random() * Math.PI * 2;
-      const spd = 3 + Math.random() * 8;
-      const vy = 4 + Math.random() * 8;
+      const spd = 4.5 + Math.random() * 7.5;
+      const vy = 6.5 + Math.random() * 8.5;
       this.boardGroup.add(mesh);
       this.explosionParticles.push({
         mesh,
         vx: Math.cos(a) * spd,
         vy,
         vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        life: 1.45,
+        decay: 0.65,
+        bounce: true,
+      });
+    }
+
+    // 2. Fiery explosion blast sparks & embers
+    const sparkGeo = new THREE.OctahedronGeometry(0.28, 0);
+    const sparkColors = ['#ef4444', '#f97316', '#fbbf24', '#fff7ed'];
+    for (let i = 0; i < 48; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: sparkColors[i % sparkColors.length],
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(sparkGeo, mat);
+      mesh.position.set(x, 1.2 + Math.random() * 0.6, z);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 3.5 + Math.random() * 11;
+      const vy = 4 + Math.random() * 10;
+      this.boardGroup.add(mesh);
+      this.explosionParticles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy,
+        vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 10,
+        ry: (Math.random() - 0.5) * 10,
+        rz: 0,
         life: 1.0,
+        decay: 0.95,
+        bounce: false,
       });
     }
   }
@@ -1096,18 +1142,41 @@ export class HoneycombScene {
       }
     }
 
-    // Explosion particles
+    // Explosion shockwave ring & tumbling player fragments/sparks
     if (this.fxLight.intensity > 0) {
-      this.fxLight.intensity = Math.max(0, this.fxLight.intensity - dt * 14);
+      this.fxLight.intensity = Math.max(0, this.fxLight.intensity - dt * 18);
+    }
+    if (this.shockwaveRing) {
+      this.shockwaveRing.life -= dt * 1.4;
+      const s = 1 + (1 - Math.max(0, this.shockwaveRing.life)) * 8.5;
+      this.shockwaveRing.mesh.scale.set(s, s, 1);
+      this.shockwaveRing.mesh.material.opacity = Math.max(0, this.shockwaveRing.life * 0.9);
+      if (this.shockwaveRing.life <= 0) {
+        this.boardGroup.remove(this.shockwaveRing.mesh);
+        this.shockwaveRing = null;
+      }
     }
     for (let i = this.explosionParticles.length - 1; i >= 0; i--) {
       const p = this.explosionParticles[i];
-      p.vy -= 14 * dt;
+      p.vy -= 18 * dt;
       p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.12, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
-      p.life -= dt * 0.95;
-      p.mesh.material.opacity = Math.max(0, p.life);
+      if (p.mesh.position.y < 0.16) {
+        p.mesh.position.y = 0.16;
+        if (p.bounce) {
+          p.vy = -p.vy * 0.42;
+          p.vx *= 0.72;
+          p.vz *= 0.72;
+        } else {
+          p.vy = 0;
+        }
+      }
+      p.mesh.rotation.x += (p.rx || 0) * dt;
+      p.mesh.rotation.y += (p.ry || 0) * dt;
+      p.mesh.rotation.z += (p.rz || 0) * dt;
+      p.life -= dt * (p.decay || 0.95);
+      p.mesh.material.opacity = Math.max(0, Math.min(1, p.life));
       if (p.life <= 0) {
         this.boardGroup.remove(p.mesh);
         this.explosionParticles.splice(i, 1);

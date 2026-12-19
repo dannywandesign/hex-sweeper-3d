@@ -247,7 +247,7 @@ function completeMoveStep(seg) {
       syncAllVisuals();
       setTimeout(() => {
         if (gameOver) showEndModal(false);
-      }, 950);
+      }, 1350);
       return;
     }
 
