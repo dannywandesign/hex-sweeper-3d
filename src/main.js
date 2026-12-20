@@ -1795,10 +1795,6 @@ function resetLobbyViews() {
   raceTabsEl.classList.remove('hidden');
   waitingRoomView.classList.add('hidden');
   raceLobbyStatus.classList.add('hidden');
-  if (tabId === 'local' || tabId === 'join') {
-    lobbyDirectory.scan();
-    renderOpenRoomsLists();
-  }
 }
 
 function transferHostTo(peerId) {
