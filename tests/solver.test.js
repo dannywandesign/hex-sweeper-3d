@@ -22,7 +22,12 @@ import {
   requiresOpeningUnknown,
 } from '../src/solver.js';
 import { AiRival } from '../src/aiRival.js';
-import { TROLL_OPTIONS, resolveTrollTarget, getTrollById } from '../src/trolls.js';
+import {
+  TROLL_OPTIONS,
+  resolveTrollTarget,
+  getTrollById,
+  checkRematchConsensus,
+} from '../src/trolls.js';
 
 test('hex grid size and round-trip world coordinates', () => {
   const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127, 7: 169 };
@@ -260,4 +265,37 @@ test('distanceToExit accurately measures remaining hex steps to EXIT', () => {
   assert.equal(distanceToExit(board.cells, '0,0', board.goalKey), 4);
   // At Exit itself is 0 steps
   assert.equal(distanceToExit(board.cells, board.goalKey, board.goalKey), 0);
+});
+
+test('multiplayer rematch voting requires unanimous consensus across 2 and 3+ players', () => {
+  // 2 players
+  assert.deepEqual(checkRematchConsensus(['p1', 'p2'], ['p1']), {
+    ready: false,
+    votedCount: 1,
+    totalCount: 2,
+  });
+  assert.deepEqual(checkRematchConsensus(['p1', 'p2'], ['p1', 'p2']), {
+    ready: true,
+    votedCount: 2,
+    totalCount: 2,
+  });
+
+  // 3 players
+  assert.deepEqual(checkRematchConsensus(['p1', 'p2', 'p3'], ['p1', 'p2']), {
+    ready: false,
+    votedCount: 2,
+    totalCount: 3,
+  });
+  assert.deepEqual(checkRematchConsensus(['p1', 'p2', 'p3'], ['p1', 'p2', 'p3']), {
+    ready: true,
+    votedCount: 3,
+    totalCount: 3,
+  });
+
+  // If 3rd player leaves while p1 & p2 already voted -> remaining 2/2 is ready!
+  assert.deepEqual(checkRematchConsensus(['p1', 'p2'], ['p1', 'p2']), {
+    ready: true,
+    votedCount: 2,
+    totalCount: 2,
+  });
 });

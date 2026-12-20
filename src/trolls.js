@@ -72,3 +72,24 @@ export const TROLL_POPUP_MESSAGES = [
   { title: '💻 UPDATING HEXAGONS...', body: 'Progress: 99% (never finishing)' },
   { title: '🎉 CONGRATULATIONS!', body: 'You won 0 free bomb flags!' },
 ];
+
+/**
+ * Checks whether EVERY player currently in a multiplayer room has voted to rematch.
+ * Works for 2, 3, 4, 5, or 6 players.
+ */
+export function checkRematchConsensus(allPlayerIds, votedIds) {
+  const unique = [...new Set(allPlayerIds || [])].filter(Boolean);
+  if (unique.length < 2) {
+    return { ready: false, votedCount: 0, totalCount: unique.length };
+  }
+  const votedSet = votedIds instanceof Set ? votedIds : new Set(votedIds || []);
+  let votedCount = 0;
+  for (const id of unique) {
+    if (votedSet.has(id)) votedCount++;
+  }
+  return {
+    ready: votedCount === unique.length,
+    votedCount,
+    totalCount: unique.length,
+  };
+}

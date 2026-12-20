@@ -21,6 +21,27 @@ export function isLocalRoomCode(raw) {
   return /^LOCAL(-[A-Z0-9]+)?$/.test(s);
 }
 
+/**
+ * Checks whether EVERY player currently in a multiplayer room has voted to rematch.
+ * Works for 2, 3, 4, 5, or 6 players.
+ */
+export function checkRematchConsensus(allPlayerIds, votedIds) {
+  const unique = [...new Set(allPlayerIds || [])].filter(Boolean);
+  if (unique.length < 2) {
+    return { ready: false, votedCount: 0, totalCount: unique.length };
+  }
+  const votedSet = votedIds instanceof Set ? votedIds : new Set(votedIds || []);
+  let votedCount = 0;
+  for (const id of unique) {
+    if (votedSet.has(id)) votedCount++;
+  }
+  return {
+    ready: votedCount === unique.length,
+    votedCount,
+    totalCount: unique.length,
+  };
+}
+
 export function normalizeRoomCode(raw) {
   const trimmed = String(raw || '').trim().toUpperCase();
   if (!trimmed) return '';
@@ -454,6 +475,7 @@ export class RaceSession {
     onPeerLeft,
     onMessage,
     onDisconnected,
+    onKicked,
   }) {
     this.onStatus = onStatus || (() => {});
     this.onWaitingHost = onWaitingHost || (() => {});
@@ -462,6 +484,7 @@ export class RaceSession {
     this.onPeerLeft = onPeerLeft || (() => {});
     this.onMessage = onMessage || (() => {});
     this.onDisconnected = onDisconnected || (() => {});
+    this.onKicked = onKicked || (() => {});
 
     this.role = null; // logical game role: 'host' | 'guest'
     this.isRoomHub = false; // true for the transport hub (first creator of the room)
@@ -797,6 +820,21 @@ export class RaceSession {
           return;
         }
 
+        if (data.__sys === 'kick-peer' && data.targetId) {
+          if (data.targetId === this.localClientId) {
+            const wasLocal = this.isLocalRoom;
+            this.disconnect();
+            this.onKicked(wasLocal);
+            return;
+          }
+          if (this.isRoomHub) {
+            this._executeHubKick(data.targetId);
+          } else {
+            this._removePeer(data.targetId);
+          }
+          return;
+        }
+
         if (data.__sys === 'msg' && data.payload) {
           const to = data.to || '*';
           if (this.isRoomHub) {
@@ -868,6 +906,11 @@ export class RaceSession {
         return;
       }
 
+      if (data.__sys === 'kick-peer' && data.targetId) {
+        this._executeHubKick(data.targetId);
+        return;
+      }
+
       if (data.__sys === 'msg' && data.payload) {
         const senderId = data.from || remoteClientId;
         const to = data.to || '*';
@@ -936,6 +979,17 @@ export class RaceSession {
         return;
       }
 
+      if (data.__sys === 'kick-peer' && data.targetId) {
+        if (data.targetId === this.localClientId) {
+          const wasLocal = this.isLocalRoom;
+          this.disconnect();
+          this.onKicked(wasLocal);
+          return;
+        }
+        this._removePeer(data.targetId);
+        return;
+      }
+
       if (data.__sys === 'msg' && data.payload) {
         const to = data.to || '*';
         if (to === '*' || to === this.localClientId) {
@@ -953,6 +1007,62 @@ export class RaceSession {
 
     conn.on('close', handleClose);
     conn.on('error', handleClose);
+  }
+
+  _executeHubKick(targetPeerId) {
+    if (!this.isRoomHub || !targetPeerId || targetPeerId === this.localClientId) return;
+    const kickPacket = {
+      __sys: 'kick-peer',
+      from: this.localClientId,
+      targetId: targetPeerId,
+      to: targetPeerId,
+    };
+    const conn = this.webrtcConns.get(targetPeerId);
+    if (conn && conn.open) {
+      try {
+        conn.send(kickPacket);
+      } catch {
+        // ignore
+      }
+      setTimeout(() => {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }, 120);
+      this.webrtcConns.delete(targetPeerId);
+    }
+    if (this.bc) {
+      try {
+        this.bc.postMessage(kickPacket);
+      } catch {
+        // ignore
+      }
+    }
+    this._relayPacketFromHub(
+      { __sys: 'peer-left', from: this.localClientId, peerId: targetPeerId, to: '*' },
+      targetPeerId
+    );
+    this._removePeer(targetPeerId);
+  }
+
+  /**
+   * Host kicks a connected player from the room cleanly across WebRTC and BroadcastChannel.
+   */
+  kickPeer(targetPeerId) {
+    if (this.closed || !targetPeerId || targetPeerId === this.localClientId) return;
+    if (this.isRoomHub) {
+      this._executeHubKick(targetPeerId);
+      return;
+    }
+    const packet = { __sys: 'kick-peer', from: this.localClientId, targetId: targetPeerId, to: '*' };
+    if (this.transport === 'webrtc' && this.hubConn && this.hubConn.open) {
+      this.hubConn.send(packet);
+    } else if (this.transport === 'local' && this.bc) {
+      this.bc.postMessage(packet);
+    }
+    this._removePeer(targetPeerId);
   }
 
   send(payload, targetPeerId = null) {

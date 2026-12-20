@@ -15,6 +15,7 @@ import {
   TROLL_POPUP_MESSAGES,
   getTrollById,
   resolveTrollTarget,
+  checkRematchConsensus,
 } from './trolls.js';
 
 const AI_DESC = {
@@ -157,6 +158,7 @@ const endBadge = document.getElementById('end-badge');
 const endTitle = document.getElementById('end-title');
 const endDesc = document.getElementById('end-desc');
 const endStats = document.getElementById('end-stats');
+const rematchVoteStatusEl = document.getElementById('rematch-vote-status');
 const inspectBar = document.getElementById('inspect-bar');
 const inspectStatus = document.getElementById('inspect-status');
 
@@ -360,6 +362,8 @@ let raceLockedCountdown = false;
 let countdownTimer = null;
 let myBombsHit = 0;
 let aiDistanceToExit = 8;
+const rematchVotes = new Set(); // clientIds who voted to rematch after an online race ends
+let rematchLaunching = false;
 
 // Live Open Rooms Directory (shows open Local & Host rooms so players can browse & join!)
 const lobbyDirectory = new LobbyDirectory({
@@ -493,7 +497,7 @@ const raceSession = new RaceSession({
     publishCurrentRoomToDirectory(false);
   },
   onPeerJoined: (peerId) => {
-    ensureOnlinePeer(peerId);
+    const peer = ensureOnlinePeer(peerId);
     // Share our profile with the newcomer & send current lobby difficulty if we are Host
     raceSession.send({ type: 'profile', profile: { ...playerProfile } });
     if (raceSession.role === 'host') {
@@ -506,6 +510,12 @@ const raceSession = new RaceSession({
     if (inWaitingRoom) {
       renderWaitingRoomState();
       publishCurrentRoomToDirectory(false);
+    } else if (raceMode && raceType === 'online' && (won || gameOver)) {
+      // Room re-opened after race ended -> newcomer enters Waiting Room & counts as ready for next match!
+      rematchVotes.add(peerId);
+      publishCurrentRoomToDirectory(false);
+      updateRematchVoteUI();
+      showToast(`${peer.name} joined the room for the next match!`, 'safe', 2800);
     }
     if (raceMode && raceType === 'online') updateRaceHUD();
     sfx.playSafeReveal(2);
@@ -514,6 +524,7 @@ const raceSession = new RaceSession({
     const leaving = onlinePeers.get(peerId);
     const leavingName = leaving ? leaving.name : 'A player';
     onlinePeers.delete(peerId);
+    rematchVotes.delete(peerId);
 
     // If the logical Host disconnected and we are the Room Hub, reclaim Host automatically so nobody gets stuck!
     if (peerId === raceSession.hostId && raceSession.isRoomHub) {
@@ -525,7 +536,7 @@ const raceSession = new RaceSession({
       });
       showToast(`${leavingName} left — Host returned to you.`, 'warn', 2800);
     } else if (raceMode && raceType === 'online') {
-      showToast(`${leavingName} left the race.`, 'warn', 2600);
+      showToast(`${leavingName} left the room.`, 'warn', 2600);
     } else if (inWaitingRoom) {
       showToast(`${leavingName} left the waiting room.`, 'warn', 2400);
     }
@@ -535,7 +546,35 @@ const raceSession = new RaceSession({
       renderWaitingRoomState();
       publishCurrentRoomToDirectory(false);
     }
-    if (raceMode && raceType === 'online') updateRaceHUD();
+    if (raceMode && raceType === 'online') {
+      updateRaceHUD();
+      if (won || gameOver) {
+        publishCurrentRoomToDirectory(false);
+        updateRematchVoteUI();
+      }
+    }
+  },
+  onKicked: (wasLocal = false) => {
+    clearTimers();
+    clearAllTrolls();
+    rematchVotes.clear();
+    rematchLaunching = false;
+    onlinePeers.clear();
+    lobbyDirectory.unpublishRoom();
+    raceMode = false;
+    raceType = null;
+    aiRival = null;
+    inWaitingRoom = false;
+    raceBar.classList.add('hidden');
+    overlayEnd.classList.add('hidden');
+    scene3d.setRivalVisible(false);
+    diffSelect.disabled = false;
+    btnNew.disabled = false;
+    resetLobbyViews();
+    switchRaceTab(wasLocal ? 'local' : 'join');
+    overlayRace.classList.remove('hidden');
+    sfx.playBlocked();
+    showToast('You were kicked from the room by the Host.', 'warn', 3800);
   },
   onConnected: (role) => {
     inWaitingRoom = true;
@@ -600,6 +639,8 @@ const raceSession = new RaceSession({
       if (raceSession.connected) {
         clearTimers();
         clearAllTrolls();
+        rematchVotes.clear();
+        rematchLaunching = false;
         raceMode = false;
         raceBar.classList.add('hidden');
         overlayEnd.classList.add('hidden');
@@ -612,6 +653,12 @@ const raceSession = new RaceSession({
         overlayRace.classList.remove('hidden');
         renderWaitingRoomState();
         publishCurrentRoomToDirectory(false);
+      }
+    } else if (msg.type === 'rematch-vote' && raceMode && raceType === 'online' && fromPeerId) {
+      if (msg.voted) rematchVotes.add(fromPeerId);
+      else rematchVotes.delete(fromPeerId);
+      if (won || gameOver) {
+        updateRematchVoteUI();
       }
     } else if (msg.type === 'start') {
       beginSyncedRace(msg.difficultyId, msg.seed, 'online');
@@ -651,6 +698,20 @@ const raceSession = new RaceSession({
   },
   onDisconnected: () => {
     if (raceMode && raceType === 'online') {
+      if (won || gameOver) {
+        // Stay gracefully on end modal; room stays open if we're the Hub!
+        rematchVotes.clear();
+        rematchLaunching = false;
+        if (raceSession.isRoomHub) {
+          raceSession.setRole('host', raceSession.localClientId);
+          publishCurrentRoomToDirectory(false);
+          updateRematchVoteUI();
+        } else {
+          showToast('Host closed the room.', 'warn', 3200);
+          leaveRaceMode(false);
+        }
+        return;
+      }
       showToast('All other players disconnected from the race.', 'warn', 3500);
       leaveRaceMode(false);
     } else if (inWaitingRoom) {
@@ -658,6 +719,7 @@ const raceSession = new RaceSession({
       if (raceSession.isRoomHub) {
         raceSession.setRole('host', raceSession.localClientId);
         renderWaitingRoomState();
+        publishCurrentRoomToDirectory(false);
       } else {
         resetLobbyViews();
         switchRaceTab(raceSession.isLocalRoom ? 'local' : 'join');
@@ -1234,6 +1296,8 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
 
 function beginSyncedRace(difficultyId, seed, type = 'online') {
   inWaitingRoom = false;
+  rematchVotes.clear();
+  rematchLaunching = false;
   raceMode = true;
   raceType = type;
   startedModalOpen = false;
@@ -1358,6 +1422,8 @@ function leaveRaceMode(sendDisconnect = true) {
   }
   clearTimers();
   clearAllTrolls();
+  rematchVotes.clear();
+  rematchLaunching = false;
   onlinePeers.clear();
   raceMode = false;
   raceType = null;
@@ -1649,10 +1715,64 @@ function triggerVictory() {
   showEndModal(true);
 }
 
+function updateRematchVoteUI() {
+  if (!raceMode || raceType !== 'online' || !(won || gameOver)) {
+    rematchVoteStatusEl.classList.add('hidden');
+    btnRematch.classList.remove('btn-rematch-voted');
+    return;
+  }
+
+  const allPlayerIds = [raceSession.localClientId, ...onlinePeers.keys()];
+  const status = checkRematchConsensus(allPlayerIds, rematchVotes);
+  const iVoted = rematchVotes.has(raceSession.localClientId);
+  const isHostOnline = raceSession.role === 'host';
+
+  btnBackWaiting.classList.toggle('hidden', !isHostOnline);
+
+  if (onlinePeers.size === 0) {
+    btnRematch.classList.add('hidden');
+    rematchVoteStatusEl.classList.remove('hidden');
+    rematchVoteStatusEl.className = 'rematch-vote-status';
+    rematchVoteStatusEl.textContent =
+      'Room is open for new players to join — return to Waiting Room or Exit to Solo.';
+    return;
+  }
+
+  btnRematch.classList.remove('hidden');
+  btnRematch.classList.toggle('btn-rematch-voted', iVoted);
+  btnRematch.textContent = iVoted
+    ? `✓ Voted Rematch (${status.votedCount}/${status.totalCount})`
+    : `Vote Rematch (${status.votedCount}/${status.totalCount})`;
+
+  rematchVoteStatusEl.classList.remove('hidden');
+  if (status.ready) {
+    rematchVoteStatusEl.className = 'rematch-vote-status ready';
+    rematchVoteStatusEl.textContent = `Everyone voted Rematch (${status.votedCount}/${status.totalCount})! Starting a new maze...`;
+    if (isHostOnline && !rematchLaunching) {
+      rematchLaunching = true;
+      setTimeout(() => {
+        if (!raceMode || raceType !== 'online' || !raceSession.connected) {
+          rematchLaunching = false;
+          return;
+        }
+        const difficultyId = waitingDiffId || board.difficulty.id;
+        const seed = randomMazeSeed();
+        raceSession.send({ type: 'start', difficultyId, seed });
+        beginSyncedRace(difficultyId, seed, 'online');
+      }, 450);
+    }
+  } else {
+    rematchVoteStatusEl.className = 'rematch-vote-status';
+    rematchVoteStatusEl.textContent = `Rematch Votes: ${status.votedCount} / ${status.totalCount} — room is open for new players to join!`;
+  }
+}
+
 function finishRace(youWon, winnerElapsedSec, winnerName = null) {
   if (won || gameOver) return;
   clearTimers();
   clearAllTrolls();
+  rematchVotes.clear();
+  rematchLaunching = false;
   won = youWon;
   gameOver = !youWon;
   finishedElapsedSec = (performance.now() - startedAt) / 1000;
@@ -1661,10 +1781,21 @@ function finishRace(youWon, winnerElapsedSec, winnerName = null) {
   syncAllVisuals();
   updateTrollButtonState();
 
-  const isHostOnline = raceType === 'online' && raceSession.role === 'host';
+  const isOnline = raceType === 'online';
+  const isHostOnline = isOnline && raceSession.role === 'host';
   const isAi = raceType === 'ai';
 
-  btnRematch.classList.toggle('hidden', !(isAi || isHostOnline));
+  // As soon as the game ends, re-open the multiplayer room so new players can see & join it!
+  if (isOnline) {
+    publishCurrentRoomToDirectory(false);
+  }
+
+  btnRematch.classList.remove('btn-rematch-voted');
+  btnRematch.classList.toggle('hidden', !(isAi || (isOnline && onlinePeers.size > 0)));
+  if (isAi) {
+    btnRematch.textContent = 'Rematch (New Maze)';
+    rematchVoteStatusEl.classList.add('hidden');
+  }
   btnBackWaiting.classList.toggle('hidden', !isHostOnline);
   btnRetrySame.classList.add('hidden');
   btnPlayAgain.textContent = 'Exit to Solo';
@@ -1679,10 +1810,9 @@ function finishRace(youWon, winnerElapsedSec, winnerName = null) {
     endBadge.textContent = '⚔ RACE FINISHED';
     endBadge.className = 'modal-badge danger';
     endTitle.textContent = `${oppName} Reached EXIT First!`;
-    endDesc.textContent =
-      raceType === 'online' && raceSession.role === 'guest'
-        ? `${oppName} finished in ${formatTime(winnerElapsedSec)}. Waiting for Host to start a rematch or return to Waiting Room.`
-        : `${oppName} finished in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
+    endDesc.textContent = isOnline
+      ? `${oppName} finished in ${formatTime(winnerElapsedSec)}. Vote Rematch to play a brand-new maze with everyone!`
+      : `${oppName} finished in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
   }
 
   const diffShort = board.difficulty.label.split(' ')[0];
@@ -1700,11 +1830,16 @@ function finishRace(youWon, winnerElapsedSec, winnerName = null) {
       <span class="stat-val">${myBombsHit}</span>
     </div>
   `;
+  if (isOnline) {
+    updateRematchVoteUI();
+  }
   overlayEnd.classList.remove('hidden');
 }
 
 function showEndModal(isVictory) {
   btnRematch.classList.add('hidden');
+  btnRematch.classList.remove('btn-rematch-voted');
+  rematchVoteStatusEl.classList.add('hidden');
   btnBackWaiting.classList.add('hidden');
   btnRetrySame.classList.remove('hidden');
   btnPlayAgain.textContent = 'New Maze';
@@ -1859,6 +1994,15 @@ function transferHostTo(peerId) {
   showToast(`Transferred Host to ${target.name}.`, '', 2600);
 }
 
+function kickPeerFromRoom(peerId) {
+  if (!raceSession.connected || raceSession.role !== 'host') return;
+  const target = onlinePeers.get(peerId);
+  if (!target) return;
+  const targetName = target.name;
+  raceSession.kickPeer(peerId);
+  showToast(`Kicked ${targetName} from the room.`, 'warn', 2600);
+}
+
 function renderWaitingRoomState() {
   if (!inWaitingRoom) return;
   const isHost = raceSession.role === 'host';
@@ -1937,6 +2081,14 @@ function renderWaitingRoomState() {
         makeHostBtn.title = `Transfer Host control to ${peer.name}`;
         makeHostBtn.addEventListener('click', () => transferHostTo(peer.id));
         right.appendChild(makeHostBtn);
+
+        const kickBtn = document.createElement('button');
+        kickBtn.type = 'button';
+        kickBtn.className = 'btn-mini btn-mini-danger';
+        kickBtn.textContent = 'Kick';
+        kickBtn.title = `Kick ${peer.name} from this room`;
+        kickBtn.addEventListener('click', () => kickPeerFromRoom(peer.id));
+        right.appendChild(kickBtn);
       }
       const statusBadge = document.createElement('span');
       statusBadge.className = 'roster-badge ready';
@@ -2214,15 +2366,21 @@ btnRematch.addEventListener('click', () => {
     beginSyncedRace(difficultyId, seed, 'ai');
     return;
   }
-  if (!raceMode || !raceSession.connected || raceSession.role !== 'host') {
+  if (!raceMode || raceType !== 'online' || !raceSession.connected) {
     leaveRaceMode(true);
     startNewGame(diffSelect.value);
     return;
   }
-  const difficultyId = waitingDiffId || board.difficulty.id;
-  const seed = randomMazeSeed();
-  raceSession.send({ type: 'start', difficultyId, seed });
-  beginSyncedRace(difficultyId, seed, 'online');
+
+  // Every player (Host and Guests alike, across 2–6 players) casts a Rematch vote!
+  const myId = raceSession.localClientId;
+  const nextVoted = !rematchVotes.has(myId);
+  if (nextVoted) rematchVotes.add(myId);
+  else rematchVotes.delete(myId);
+
+  raceSession.send({ type: 'rematch-vote', voted: nextVoted });
+  sfx.playFlag(nextVoted);
+  updateRematchVoteUI();
 });
 
 btnBackWaiting.addEventListener('click', () => {
