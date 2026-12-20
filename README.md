@@ -31,10 +31,8 @@ Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, co
 
 ## Multiplayer & VS AI Race Mode
 Click **Race Mode** in the top-right corner to race head-to-head (2–6 players in Local/Private rooms, or 1v1 vs AI) on the exact same maze with separate fog of war:
-- **Local Room:** First person in automatically becomes **Host** and enters the Waiting Room; additional players on the same Wi-Fi/device join automatically. The Host can edit maze difficulty, click **Make Host** to transfer Host control to any other player anytime, and click **Start Race** when ready.
-- **Host / Join (Private Room):** Create a private `HEX-XXXX` Room Code or `?race=...` Invite Link for online peer-to-peer WebRTC play in the same Host-controlled Waiting Room.
-- **VS AI (`Easy` / `Medium` / `Hard`):** Race a Minesweeper-deducing AI opponent with its own fog of war across any difficulty.
-- **Hidden Opponent Boards:** Opponents (both online players and AI) stay hidden from your 3D honeycomb so nobody can copy routes, while the top-center race bar tracks room progress live in real time.
+- **Open Rooms Browser (Local & Online):** When anyone creates a **Local** or **Host** room, other players can see it live in the **Open Rooms** list (showing the host's icon & name, difficulty, and player count) and click **Join** directly — or join by Room Code / Invite Link.
+- **Hidden Opponent Boards & Live Distance to EXIT:** Opponents (both online players and AI) stay hidden from your 3D honeycomb so nobody can copy routes, while the top-center race bar and Troll target picker show **how far each player is from EXIT** live in real time.
 - **Live Multiplayer Troll Button (`😈 Troll`):** During active multiplayer races, click **😈 Troll** in the top bar to pick from 6 temporary, non-game-breaking pranks (`Camera Spin`, `Upside Down`, `Mystery Fog`, `Pop-Up Spam`, `Disco Quake`, `Slow-Mo Jumps`). With 2 players it hits the other player immediately; with 3+ players you can pick exactly which opponent gets trolled!
 
 ## Controls

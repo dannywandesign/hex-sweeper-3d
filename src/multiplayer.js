@@ -2,7 +2,11 @@ import { Peer } from 'peerjs';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LOCAL_ROOM_CODE = 'LOCAL';
+export const LOCAL_ROOM_SLOTS = ['LOCAL', 'LOCAL-2', 'LOCAL-3', 'LOCAL-4'];
 export const MAX_ROOM_PLAYERS = 6;
+const DIRECTORY_BC_NAME = 'hexsweeper3d-lobby-directory-v1';
+const DIRECTORY_PEER_ID = 'hexsweeper3d-lobby-directory-v1';
+const ROOM_STALE_MS = 6000;
 
 export function generateRoomCode() {
   let out = '';
@@ -12,13 +16,22 @@ export function generateRoomCode() {
   return `HEX-${out}`;
 }
 
+export function isLocalRoomCode(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  return /^LOCAL(-[A-Z0-9]+)?$/.test(s);
+}
+
 export function normalizeRoomCode(raw) {
   const trimmed = String(raw || '').trim().toUpperCase();
   if (!trimmed) return '';
   if (trimmed === LOCAL_ROOM_CODE || trimmed === 'LOCAL-ROOM') return LOCAL_ROOM_CODE;
+  if (/^LOCAL-[A-Z0-9]{1,6}$/.test(trimmed)) return trimmed;
 
   const cleaned = trimmed.replace(/[^A-Z0-9]/g, '');
   if (!cleaned) return '';
+  if (cleaned.startsWith('LOCAL') && cleaned.length > 5) {
+    return `LOCAL-${cleaned.slice(5, 11)}`;
+  }
   if (cleaned.startsWith('HEX') && cleaned.length >= 7) {
     return `HEX-${cleaned.slice(3, 7)}`;
   }
@@ -29,10 +42,406 @@ export function normalizeRoomCode(raw) {
 }
 
 /**
+ * Live Open-Rooms Discovery Directory (100% free on static GitHub Pages!).
+ * - Same-browser tabs: instant discovery via BroadcastChannel (Local & Host rooms).
+ * - Cross-device / Wi-Fi: discovers rooms via a lightweight PeerJS directory hub
+ *   plus direct peek probes of well-known LOCAL room slots.
+ */
+export class LobbyDirectory {
+  constructor({ onRoomsChanged } = {}) {
+    this.onRoomsChanged = onRoomsChanged || (() => {});
+    this.rooms = new Map(); // roomCode -> { roomCode, isLocal, hostName, hostIcon, hostColor, difficultyId, difficultyLabel, playerCount, maxPlayers, inProgress, updatedAt }
+    this.bc = null;
+    this.localId = `dir_${Math.random().toString(36).slice(2, 10)}`;
+    this.publishedRoom = null; // room summary currently hosted by THIS client
+
+    this._heartbeatTimer = null;
+    this._pruneTimer = null;
+    this._dirPeer = null;
+    this._dirHostConns = new Set();
+    this._dirClientConn = null;
+    this._isDirHub = false;
+    this._peekPeer = null;
+
+    this._initBroadcastChannel();
+    this._pruneTimer = setInterval(() => this._pruneStale(), 2000);
+  }
+
+  _initBroadcastChannel() {
+    if (typeof BroadcastChannel === 'undefined') return;
+    try {
+      this.bc = new BroadcastChannel(DIRECTORY_BC_NAME);
+      this.bc.onmessage = (event) => {
+        const data = event.data;
+        if (!data || data.from === this.localId) return;
+
+        if (data.type === 'room-query') {
+          if (this.publishedRoom && !this.publishedRoom.inProgress) {
+            this._broadcastPublish();
+          }
+          return;
+        }
+
+        if (data.type === 'room-announce' && data.room?.roomCode) {
+          this._upsertRoom(data.room);
+          return;
+        }
+
+        if (data.type === 'room-remove' && data.roomCode) {
+          this._deleteRoom(data.roomCode);
+        }
+      };
+    } catch {
+      this.bc = null;
+    }
+  }
+
+  _upsertRoom(info) {
+    if (!info || !info.roomCode) return;
+    if (info.inProgress) {
+      this._deleteRoom(info.roomCode);
+      return;
+    }
+    this.rooms.set(info.roomCode, {
+      ...info,
+      updatedAt: Date.now(),
+    });
+    this._emit();
+  }
+
+  _deleteRoom(roomCode) {
+    if (!roomCode) return;
+    if (this.rooms.delete(roomCode)) {
+      this._emit();
+    }
+  }
+
+  _pruneStale() {
+    const now = Date.now();
+    let changed = false;
+    for (const [code, info] of this.rooms.entries()) {
+      if (this.publishedRoom && this.publishedRoom.roomCode === code) continue;
+      if (now - (info.updatedAt || 0) > ROOM_STALE_MS) {
+        this.rooms.delete(code);
+        changed = true;
+      }
+    }
+    if (changed) this._emit();
+  }
+
+  _emit() {
+    this.onRoomsChanged(this.getOpenRooms());
+  }
+
+  getOpenRooms({ localOnly = false, excludeRoomCode = null } = {}) {
+    const list = [];
+    for (const info of this.rooms.values()) {
+      if (info.inProgress) continue;
+      if (excludeRoomCode && info.roomCode === excludeRoomCode) continue;
+      if (localOnly && !info.isLocal) continue;
+      list.push(info);
+    }
+    list.sort((a, b) => {
+      if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    return list;
+  }
+
+  pickNextFreeLocalCode() {
+    for (const slot of LOCAL_ROOM_SLOTS) {
+      if (!this.rooms.has(slot)) return slot;
+    }
+    let suffix = '';
+    for (let i = 0; i < 4; i++) {
+      suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    return `LOCAL-${suffix}`;
+  }
+
+  /**
+   * Publishes (or updates) a room hosted by this client so others can see & join it.
+   */
+  publishRoom(summary) {
+    if (!summary || !summary.roomCode) {
+      this.unpublishRoom();
+      return;
+    }
+    const prevCode = this.publishedRoom?.roomCode;
+    if (prevCode && prevCode !== summary.roomCode) {
+      this._sendRemove(prevCode);
+    }
+
+    this.publishedRoom = { ...summary, updatedAt: Date.now() };
+    if (summary.inProgress) {
+      this._deleteRoom(summary.roomCode);
+      this._sendRemove(summary.roomCode);
+    } else {
+      this._upsertRoom(this.publishedRoom);
+      this._broadcastPublish();
+      this._ensurePeerDirectoryConnected();
+    }
+
+    if (!this._heartbeatTimer) {
+      this._heartbeatTimer = setInterval(() => {
+        if (this.publishedRoom && !this.publishedRoom.inProgress) {
+          this.publishedRoom.updatedAt = Date.now();
+          this._broadcastPublish();
+        }
+      }, 1800);
+    }
+  }
+
+  unpublishRoom() {
+    if (this._heartbeatTimer) {
+      clearInterval(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+    if (this.publishedRoom?.roomCode) {
+      const code = this.publishedRoom.roomCode;
+      this.publishedRoom = null;
+      this._deleteRoom(code);
+      this._sendRemove(code);
+    }
+  }
+
+  _broadcastPublish() {
+    if (!this.publishedRoom) return;
+    const msg = { type: 'room-announce', from: this.localId, room: this.publishedRoom };
+    if (this.bc) {
+      try {
+        this.bc.postMessage(msg);
+      } catch {
+        // ignore
+      }
+    }
+    this._sendToPeerDir(msg);
+  }
+
+  _sendRemove(roomCode) {
+    const msg = { type: 'room-remove', from: this.localId, roomCode };
+    if (this.bc) {
+      try {
+        this.bc.postMessage(msg);
+      } catch {
+        // ignore
+      }
+    }
+    this._sendToPeerDir(msg);
+  }
+
+  _sendToPeerDir(msg) {
+    if (this._isDirHub) {
+      for (const conn of this._dirHostConns) {
+        if (conn && conn.open) {
+          try {
+            conn.send(msg);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } else if (this._dirClientConn && this._dirClientConn.open) {
+      try {
+        this._dirClientConn.send(msg);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Scans for open rooms on BroadcastChannel, the PeerJS lobby hub, and direct LOCAL slots.
+   */
+  scan() {
+    if (this.bc) {
+      try {
+        this.bc.postMessage({ type: 'room-query', from: this.localId });
+      } catch {
+        // ignore
+      }
+    }
+    this._ensurePeerDirectoryConnected();
+    this._peekLocalPeerSlots();
+  }
+
+  _ensurePeerDirectoryConnected() {
+    if (this._dirPeer && !this._dirPeer.destroyed) {
+      if (this._dirClientConn && this._dirClientConn.open) {
+        try {
+          this._dirClientConn.send({ type: 'room-query', from: this.localId });
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    // Try connecting to the shared free PeerJS lobby directory hub; if unavailable, volunteer as hub!
+    try {
+      const peer = new Peer(undefined, { debug: 0 });
+      this._dirPeer = peer;
+
+      peer.on('open', () => {
+        if (this._dirPeer !== peer) return;
+        const conn = peer.connect(DIRECTORY_PEER_ID, { reliable: true });
+        this._dirClientConn = conn;
+
+        conn.on('open', () => {
+          conn.send({ type: 'room-query', from: this.localId });
+          if (this.publishedRoom && !this.publishedRoom.inProgress) {
+            conn.send({ type: 'room-announce', from: this.localId, room: this.publishedRoom });
+          }
+        });
+
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'room-list' && Array.isArray(data.rooms)) {
+            for (const r of data.rooms) this._upsertRoom(r);
+          } else if (data.type === 'room-announce' && data.room?.roomCode) {
+            this._upsertRoom(data.room);
+          } else if (data.type === 'room-remove' && data.roomCode) {
+            this._deleteRoom(data.roomCode);
+          }
+        });
+
+        conn.on('close', () => {
+          if (this._dirClientConn === conn) this._dirClientConn = null;
+        });
+      });
+
+      peer.on('error', (err) => {
+        if (this._dirPeer !== peer) return;
+        if (err && err.type === 'peer-unavailable') {
+          try {
+            peer.destroy();
+          } catch {
+            // ignore
+          }
+          this._dirPeer = null;
+          this._dirClientConn = null;
+          this._becomePeerDirectoryHub();
+        }
+      });
+    } catch {
+      // BroadcastChannel remains fully active
+    }
+  }
+
+  _becomePeerDirectoryHub() {
+    if (this._isDirHub) return;
+    try {
+      const hub = new Peer(DIRECTORY_PEER_ID, { debug: 0 });
+      this._dirPeer = hub;
+
+      hub.on('open', () => {
+        if (this._dirPeer !== hub) return;
+        this._isDirHub = true;
+      });
+
+      hub.on('connection', (conn) => {
+        this._dirHostConns.add(conn);
+        conn.on('open', () => {
+          conn.send({ type: 'room-list', rooms: this.getOpenRooms() });
+        });
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'room-query') {
+            conn.send({ type: 'room-list', rooms: this.getOpenRooms() });
+          } else if (data.type === 'room-announce' && data.room?.roomCode) {
+            this._upsertRoom(data.room);
+            for (const other of this._dirHostConns) {
+              if (other !== conn && other.open) {
+                try {
+                  other.send(data);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          } else if (data.type === 'room-remove' && data.roomCode) {
+            this._deleteRoom(data.roomCode);
+            for (const other of this._dirHostConns) {
+              if (other !== conn && other.open) {
+                try {
+                  other.send(data);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
+        });
+        const cleanup = () => this._dirHostConns.delete(conn);
+        conn.on('close', cleanup);
+        conn.on('error', cleanup);
+      });
+
+      hub.on('error', () => {
+        // Another tab/device claimed the hub simultaneously; silently stay client on next scan
+        this._isDirHub = false;
+        try {
+          hub.destroy();
+        } catch {
+          // ignore
+        }
+        if (this._dirPeer === hub) this._dirPeer = null;
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  _peekLocalPeerSlots() {
+    if (this._peekPeer && !this._peekPeer.destroyed) return;
+    try {
+      const peeker = new Peer(undefined, { debug: 0 });
+      this._peekPeer = peeker;
+      peeker.on('open', () => {
+        for (const slot of LOCAL_ROOM_SLOTS) {
+          if (this.publishedRoom?.roomCode === slot) continue;
+          const targetId = `hexsweeper3d-race-${slot.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+          try {
+            const conn = peeker.connect(targetId, { reliable: true });
+            conn.on('open', () => {
+              conn.send({ __sys: 'peek' });
+            });
+            conn.on('data', (data) => {
+              if (data && data.__sys === 'peek-info' && data.info?.roomCode) {
+                this._upsertRoom(data.info);
+              }
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            });
+          } catch {
+            // ignore
+          }
+        }
+        setTimeout(() => {
+          try {
+            peeker.destroy();
+          } catch {
+            // ignore
+          }
+          if (this._peekPeer === peeker) this._peekPeer = null;
+        }, 3200);
+      });
+      peeker.on('error', () => {
+        // peer-unavailable is normal for unoccupied local slots
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
  * Free multi-player (2–6 players) peer-to-peer race transport for static hosting (GitHub Pages).
- * - Automatic Local Room (`enterLocalRoom`): first player in becomes Room Hub & Host;
- *   additional players on the same Wi-Fi or browser join the same Waiting Room automatically.
- * - Private `HEX-XXXX` Room Codes & Invite Links via WebRTC (PeerJS star hub) + BroadcastChannel.
+ * - Supports Local Rooms (`hostLocalRoom`) & Private/Open Rooms (`host`) visible in `LobbyDirectory`.
+ * - Supports joining any discovered room by code (`join`).
  * - Supports targeted messaging `send(payload, targetPeerId)` (for multiplayer trolls!) as well
  *   as room-wide broadcasts `send(payload)` and Host Transfer to any connected player.
  */
@@ -59,6 +468,7 @@ export class RaceSession {
     this.hostId = null; // clientId of current logical Host
     this.roomCode = null;
     this.isLocalRoom = false;
+    this.roomSummary = null; // metadata answered to cross-device PeerJS `peek` probes
 
     this.peer = null;
     this.hubConn = null; // guest's WebRTC connection to the hub
@@ -72,7 +482,6 @@ export class RaceSession {
     this.peers = new Set(); // connected OTHER player clientIds
 
     this._joinRetryTimer = null;
-    this._localProbeTimer = null;
   }
 
   _peerIdForCode(code) {
@@ -88,6 +497,10 @@ export class RaceSession {
     }
   }
 
+  setRoomSummary(summary) {
+    this.roomSummary = summary ? { ...summary } : null;
+  }
+
   getPeerIds() {
     return [...this.peers];
   }
@@ -97,111 +510,28 @@ export class RaceSession {
   }
 
   /**
-   * Automatic Local Room: probes for an existing Local Room Hub on this browser or same Wi-Fi.
-   * Joins as Guest if one exists, otherwise opens the Local Room as Hub + Host!
+   * Opens a visible Local Room as Hub + Host (e.g. `LOCAL`, `LOCAL-2`, ...).
    */
-  enterLocalRoom() {
-    this.disconnect();
-    this.closed = false;
-    this.isLocalRoom = true;
-    this.roomCode = LOCAL_ROOM_CODE;
-    this.role = 'guest';
-    this.isRoomHub = false;
-    this.onStatus('Checking Local Room for an existing host...', 'connecting');
-
-    let promoted = false;
-    const becomeLocalHost = () => {
-      if (this.closed || this.connected || promoted) return;
-      promoted = true;
-      if (this._localProbeTimer) {
-        clearTimeout(this._localProbeTimer);
-        this._localProbeTimer = null;
-      }
-      if (this.peer) {
-        try {
-          this.peer.destroy();
-        } catch {
-          // ignore
-        }
-        this.peer = null;
-      }
-      this.role = 'host';
-      this.isRoomHub = true;
-      this.hostId = this.localClientId;
-      this.transport = 'hub';
-      this.onWaitingHost(LOCAL_ROOM_CODE);
-      this.onStatus('You are first in the Local Room (Host) — waiting for players...', 'waiting');
-
-      // Open PeerJS under the LOCAL hub peer ID for cross-device same-Wi-Fi players
-      const peerId = this._peerIdForCode(LOCAL_ROOM_CODE);
-      try {
-        this.peer = new Peer(peerId, { debug: 0 });
-        this.peer.on('open', () => {
-          if (this.closed || this.peers.size > 0) return;
-          this.onStatus('Local Room open (Host) — waiting for players to join...', 'waiting');
-        });
-        this.peer.on('connection', (conn) => {
-          if (this.closed || this.peers.size >= MAX_ROOM_PLAYERS - 1) {
-            conn.close();
-            return;
-          }
-          this._attachHubGuestConn(conn);
-        });
-        this.peer.on('error', (err) => {
-          if (this.closed || this.peers.size > 0) return;
-          if (err && err.type === 'unavailable-id') {
-            this.join(LOCAL_ROOM_CODE, { isLocalRoom: true });
-          }
-        });
-      } catch {
-        // BroadcastChannel remains active for same-browser play
-      }
-    };
-
-    // 1. Instant same-browser BroadcastChannel probe
-    this._setupBroadcastChannel();
-    if (this.bc) {
-      this.bc.postMessage({
-        __sys: 'hello',
-        from: this.localClientId,
-      });
-    }
-
-    // 2. PeerJS same-Wi-Fi hub probe
-    const hostPeerId = this._peerIdForCode(LOCAL_ROOM_CODE);
-    try {
-      this.peer = new Peer(undefined, { debug: 0 });
-      this.peer.on('open', () => {
-        if (this.closed || this.connected || promoted) return;
-        const conn = this.peer.connect(hostPeerId, { reliable: true });
-        this._attachGuestToHubConn(conn);
-      });
-      this.peer.on('error', (err) => {
-        if (this.closed || this.connected || promoted) return;
-        if (err && err.type === 'peer-unavailable') {
-          if (!this._localProbeTimer) {
-            this._localProbeTimer = setTimeout(becomeLocalHost, 280);
-          }
-        }
-      });
-    } catch {
-      // Fallback straight to BC timeout
-    }
-
-    this._localProbeTimer = setTimeout(becomeLocalHost, 1100);
-    return LOCAL_ROOM_CODE;
+  hostLocalRoom(preferredCode = LOCAL_ROOM_CODE) {
+    const code = normalizeRoomCode(preferredCode) || LOCAL_ROOM_CODE;
+    return this.host(code, { isLocalRoom: true });
   }
 
-  host(roomCode = generateRoomCode()) {
+  host(roomCode = generateRoomCode(), { isLocalRoom = false } = {}) {
     this.disconnect();
     this.closed = false;
-    this.isLocalRoom = false;
+    this.isLocalRoom = Boolean(isLocalRoom) || isLocalRoomCode(roomCode);
     this.role = 'host';
     this.isRoomHub = true;
     this.hostId = this.localClientId;
     this.transport = 'hub';
     this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
-    this.onStatus(`Opening waiting room ${this.roomCode}...`, 'connecting');
+    this.onStatus(
+      this.isLocalRoom
+        ? `Opening Local Room (${this.roomCode})...`
+        : `Opening waiting room ${this.roomCode}...`,
+      'connecting'
+    );
     this.onWaitingHost(this.roomCode);
 
     // 1. BroadcastChannel fast-path
@@ -215,13 +545,15 @@ export class RaceSession {
       this.peer.on('open', () => {
         if (this.closed || this.peers.size > 0) return;
         this.onStatus(
-          `Waiting Room ${this.roomCode} is open — waiting for players to join...`,
+          this.isLocalRoom
+            ? 'Local Room open (Host) — others can see and join your room!'
+            : `Waiting Room ${this.roomCode} is open — others can see it in Open Rooms or join by code!`,
           'waiting'
         );
       });
 
       this.peer.on('connection', (conn) => {
-        if (this.closed || this.peers.size >= MAX_ROOM_PLAYERS - 1) {
+        if (this.closed) {
           conn.close();
           return;
         }
@@ -231,7 +563,17 @@ export class RaceSession {
       this.peer.on('error', (err) => {
         if (this.closed || this.peers.size > 0) return;
         if (err && err.type === 'unavailable-id') {
-          this.host(generateRoomCode());
+          if (this.isLocalRoom) {
+            // Try next local slot cleanly!
+            const idx = LOCAL_ROOM_SLOTS.indexOf(this.roomCode);
+            const nextCode =
+              idx >= 0 && idx + 1 < LOCAL_ROOM_SLOTS.length
+                ? LOCAL_ROOM_SLOTS[idx + 1]
+                : `LOCAL-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+            this.host(nextCode, { isLocalRoom: true });
+          } else {
+            this.host(generateRoomCode(), { isLocalRoom: false });
+          }
           return;
         }
         this.onStatus(`Waiting Room ${this.roomCode} open (local mode ready)...`, 'waiting');
@@ -252,11 +594,11 @@ export class RaceSession {
 
     this.disconnect();
     this.closed = false;
-    this.isLocalRoom = isLocalRoom || code === LOCAL_ROOM_CODE;
+    this.isLocalRoom = Boolean(isLocalRoom) || isLocalRoomCode(code);
     this.role = 'guest';
     this.isRoomHub = false;
     this.roomCode = code;
-    this.onStatus(`Joining waiting room ${code}...`, 'connecting');
+    this.onStatus(`Joining room ${code}...`, 'connecting');
 
     // 1. BroadcastChannel handshake
     this._setupBroadcastChannel();
@@ -335,7 +677,6 @@ export class RaceSession {
     if (!this.isRoomHub || this.closed) return;
     const to = packet.to || '*';
 
-    // Forward to WebRTC guests
     for (const [pid, conn] of this.webrtcConns.entries()) {
       if (pid === excludePeerId) continue;
       if (to !== '*' && to !== pid) continue;
@@ -348,7 +689,6 @@ export class RaceSession {
       }
     }
 
-    // Forward to BroadcastChannel local tabs
     if (this.bc && excludePeerId !== '__bc__') {
       try {
         this.bc.postMessage(packet);
@@ -367,13 +707,11 @@ export class RaceSession {
         const data = event.data;
         if (!data || data.from === this.localClientId) return;
 
-        // Hub receives a new local tab joining
         if (data.__sys === 'hello' && this.isRoomHub) {
           if (this.peers.size >= MAX_ROOM_PLAYERS - 1) return;
           const joinerId = data.from;
           const existingPeers = [this.localClientId, ...this.peers];
 
-          // Welcome the new peer with everyone currently in the room
           this.bc.postMessage({
             __sys: 'welcome',
             from: this.localClientId,
@@ -382,7 +720,6 @@ export class RaceSession {
             hostId: this.hostId || this.localClientId,
           });
 
-          // Announce the newcomer to all existing peers (both WebRTC and BC)
           this._relayPacketFromHub(
             { __sys: 'peer-joined', from: this.localClientId, peerId: joinerId, to: '*' },
             joinerId
@@ -397,13 +734,8 @@ export class RaceSession {
           return;
         }
 
-        // Guest receives welcome from Hub
         if (data.__sys === 'welcome' && !this.isRoomHub && data.to === this.localClientId) {
           if (this._joinRetryTimer) clearTimeout(this._joinRetryTimer);
-          if (this._localProbeTimer) {
-            clearTimeout(this._localProbeTimer);
-            this._localProbeTimer = null;
-          }
           if (this.peer) {
             try {
               this.peer.destroy();
@@ -451,7 +783,6 @@ export class RaceSession {
             );
             this._removePeer(data.from);
           } else if (data.isHub) {
-            // Room hub closed
             this.peers.clear();
             this.connected = false;
             this.onDisconnected();
@@ -469,7 +800,6 @@ export class RaceSession {
         if (data.__sys === 'msg' && data.payload) {
           const to = data.to || '*';
           if (this.isRoomHub) {
-            // Relay BC message to any WebRTC peers too
             this._relayPacketFromHub(data, '__bc__');
           }
           if (to === '*' || to === this.localClientId) {
@@ -488,7 +818,30 @@ export class RaceSession {
     conn.on('data', (data) => {
       if (this.closed || !data || typeof data !== 'object') return;
 
+      // Lightweight directory peek: reply with current room metadata without adding a player!
+      if (data.__sys === 'peek') {
+        if (this.roomSummary && !this.roomSummary.inProgress) {
+          try {
+            conn.send({ __sys: 'peek-info', info: this.roomSummary });
+          } catch {
+            // ignore
+          }
+        }
+        setTimeout(() => {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+        }, 200);
+        return;
+      }
+
       if (data.__sys === 'hello' && data.from) {
+        if (this.peers.size >= MAX_ROOM_PLAYERS - 1) {
+          conn.close();
+          return;
+        }
         remoteClientId = data.from;
         this.webrtcConns.set(remoteClientId, conn);
 
@@ -501,7 +854,6 @@ export class RaceSession {
           hostId: this.hostId || this.localClientId,
         });
 
-        // Tell everyone else this player joined
         this._relayPacketFromHub(
           { __sys: 'peer-joined', from: this.localClientId, peerId: remoteClientId, to: '*' },
           remoteClientId
@@ -519,7 +871,6 @@ export class RaceSession {
       if (data.__sys === 'msg' && data.payload) {
         const senderId = data.from || remoteClientId;
         const to = data.to || '*';
-        // Relay to all other WebRTC & BC peers
         this._relayPacketFromHub({ ...data, from: senderId }, remoteClientId);
         if (to === '*' || to === this.localClientId) {
           this.onMessage(data.payload, senderId);
@@ -558,10 +909,6 @@ export class RaceSession {
 
       if (data.__sys === 'welcome') {
         if (this._joinRetryTimer) clearTimeout(this._joinRetryTimer);
-        if (this._localProbeTimer) {
-          clearTimeout(this._localProbeTimer);
-          this._localProbeTimer = null;
-        }
         this.transport = 'webrtc';
         this.hostId = data.hostId || data.from;
         const peerList = Array.isArray(data.peers) ? data.peers : [data.from];
@@ -608,9 +955,6 @@ export class RaceSession {
     conn.on('error', handleClose);
   }
 
-  /**
-   * Sends a message to all connected players (`targetPeerId = null`) or to a single player (`targetPeerId`).
-   */
   send(payload, targetPeerId = null) {
     if (this.closed || !this.connected) return;
     const packet = {
@@ -631,13 +975,10 @@ export class RaceSession {
 
   disconnect() {
     this.closed = true;
+    this.roomSummary = null;
     if (this._joinRetryTimer) {
       clearTimeout(this._joinRetryTimer);
       this._joinRetryTimer = null;
-    }
-    if (this._localProbeTimer) {
-      clearTimeout(this._localProbeTimer);
-      this._localProbeTimer = null;
     }
     if (this.bc) {
       try {

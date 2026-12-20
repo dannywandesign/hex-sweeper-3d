@@ -28,6 +28,13 @@ export function hexDistance(q1, r1, q2, r2) {
   return (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
 }
 
+export function distanceToExit(cells, cellKey, goalKey) {
+  const cur = cells?.get(cellKey);
+  const goal = cells?.get(goalKey);
+  if (!cur || !goal) return 0;
+  return hexDistance(cur.q, cur.r, goal.q, goal.r);
+}
+
 export function oppositeDir(dir) {
   return (dir + 3) % 6;
 }

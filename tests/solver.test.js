@@ -8,6 +8,7 @@ import {
   hexCorners,
   dirNormal,
   shortestExploredPath,
+  distanceToExit,
   HEX_APOTHEM_WORLD,
 } from '../src/hex.js';
 import {
@@ -225,4 +226,14 @@ test('multiplayer troll targeting auto-targets in 2-player rooms and opens targe
   const pickRes = resolveTrollTarget([p2, p3]);
   assert.equal(pickRes.mode, 'pick');
   assert.equal(pickRes.targets.length, 2);
+});
+
+test('distanceToExit accurately measures remaining hex steps to EXIT', () => {
+  const board = generateSolvableBoard('medium', 12345);
+  // Start (-4,0) to Exit (4,0) on Medium (radius 4) is exactly 8 steps
+  assert.equal(distanceToExit(board.cells, board.startKey, board.goalKey), 8);
+  // Center (0,0) to Exit (4,0) is 4 steps
+  assert.equal(distanceToExit(board.cells, '0,0', board.goalKey), 4);
+  // At Exit itself is 0 steps
+  assert.equal(distanceToExit(board.cells, board.goalKey, board.goalKey), 0);
 });

@@ -1,8 +1,13 @@
-import { hexToWorld, shortestExploredPath } from './hex.js';
+import { hexToWorld, shortestExploredPath, distanceToExit } from './hex.js';
 import { generateSolvableBoard, decodeMazeId, randomMazeSeed, DIFFICULTIES } from './solver.js';
 import { HoneycombScene, BACKGROUND_THEMES } from './scene.js';
 import { SoundFX } from './audio.js';
-import { RaceSession, LOCAL_ROOM_CODE } from './multiplayer.js';
+import {
+  RaceSession,
+  LobbyDirectory,
+  LOCAL_ROOM_CODE,
+  MAX_ROOM_PLAYERS,
+} from './multiplayer.js';
 import { AiRival, AI_LEVELS } from './aiRival.js';
 import {
   TROLL_OPTIONS,
@@ -103,8 +108,12 @@ const panelAi = document.getElementById('panel-ai');
 
 const raceLocalDiffSelect = document.getElementById('race-local-diff-select');
 const btnEnterLocal = document.getElementById('btn-enter-local');
+const localOpenRoomsListEl = document.getElementById('local-open-rooms-list');
+const btnRefreshLocalRooms = document.getElementById('btn-refresh-local-rooms');
 const raceHostDiffSelect = document.getElementById('race-host-diff-select');
 const btnHostRace = document.getElementById('btn-host-race');
+const joinOpenRoomsListEl = document.getElementById('join-open-rooms-list');
+const btnRefreshJoinRooms = document.getElementById('btn-refresh-join-rooms');
 const joinRoomInput = document.getElementById('join-room-input');
 const btnJoinRace = document.getElementById('btn-join-race');
 
@@ -225,6 +234,7 @@ function ensureOnlinePeer(peerId) {
       skinColor: '#f5cba7',
       hairColor: '#1e293b',
       exploredCount: 0,
+      distanceToExit: board ? board.radius * 2 : 8,
       bombsHit: 0,
     });
   }
@@ -241,6 +251,40 @@ function getHostDisplayName() {
   if (hostPeer) return normalizeDisplayName(hostPeer.name, 'Host');
   const firstPeer = getPeerList()[0];
   return firstPeer ? normalizeDisplayName(firstPeer.name, 'Host') : 'Host';
+}
+
+function getHostProfileInfo() {
+  if (raceSession.role === 'host') {
+    return {
+      name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+      icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+      color: playerProfile.jacketColor || '#0ea5e9',
+    };
+  }
+  const hostPeer = raceSession.hostId ? onlinePeers.get(raceSession.hostId) : getPeerList()[0];
+  if (hostPeer) {
+    return {
+      name: normalizeDisplayName(hostPeer.name, 'Host'),
+      icon: normalizeProfileIcon(hostPeer.icon, DEFAULT_PROFILE_ICON),
+      color: hostPeer.jacketColor || '#f43f5e',
+    };
+  }
+  return {
+    name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+    icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+    color: playerProfile.jacketColor || '#0ea5e9',
+  };
+}
+
+function formatDistanceToExit(dist) {
+  const d = Math.max(0, Math.round(Number(dist) || 0));
+  if (d === 0) return 'EXIT!';
+  return `${d} to EXIT`;
+}
+
+function getMyDistanceToExit() {
+  if (!board || !currentRoomKey) return 0;
+  return distanceToExit(board.cells, currentRoomKey, board.goalKey);
 }
 
 function applyProfileToUIAndScene() {
@@ -263,7 +307,10 @@ function applyProfileToUIAndScene() {
   scene3d.setBackgroundTheme(playerProfile.theme);
 
   updateRaceHUD();
-  if (inWaitingRoom) renderWaitingRoomState();
+  if (inWaitingRoom) {
+    renderWaitingRoomState();
+    publishCurrentRoomToDirectory(false);
+  }
 
   if (raceSession.connected) {
     raceSession.send({ type: 'profile', profile: { ...playerProfile } });
@@ -315,7 +362,117 @@ let aiRespawnTimer = null;
 let raceLockedCountdown = false;
 let countdownTimer = null;
 let myBombsHit = 0;
-let aiDisplayedRoomsCount = 0;
+let aiDistanceToExit = 8;
+
+// Live Open Rooms Directory (shows open Local & Host rooms so players can browse & join!)
+const lobbyDirectory = new LobbyDirectory({
+  onRoomsChanged: () => renderOpenRoomsLists(),
+});
+
+function publishCurrentRoomToDirectory(inProgress = false) {
+  if (!raceSession.isRoomHub || !raceSession.roomCode || raceSession.closed) {
+    raceSession.setRoomSummary(null);
+    lobbyDirectory.unpublishRoom();
+    return;
+  }
+  const hostInfo = getHostProfileInfo();
+  const diff = DIFFICULTIES[waitingDiffId] || DIFFICULTIES.medium;
+  const summary = {
+    roomCode: raceSession.roomCode,
+    isLocal: Boolean(raceSession.isLocalRoom),
+    hostName: hostInfo.name,
+    hostIcon: hostInfo.icon,
+    hostColor: hostInfo.color,
+    difficultyId: waitingDiffId,
+    difficultyLabel: diff.label,
+    playerCount: onlinePeers.size + 1,
+    maxPlayers: MAX_ROOM_PLAYERS,
+    inProgress: Boolean(inProgress),
+  };
+  raceSession.setRoomSummary(summary);
+  lobbyDirectory.publishRoom(summary);
+}
+
+function renderRoomListInto(container, rooms, emptyText) {
+  if (!container) return;
+  container.innerHTML = '';
+  if (!rooms || rooms.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'open-rooms-empty';
+    empty.textContent = emptyText;
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const room of rooms) {
+    const row = document.createElement('div');
+    row.className = 'open-room-row';
+
+    const info = document.createElement('div');
+    info.className = 'open-room-info';
+
+    const badge = document.createElement('span');
+    badge.className = 'profile-avatar-badge';
+    setAvatarBadge(
+      badge,
+      normalizeProfileIcon(room.hostIcon, DEFAULT_PROFILE_ICON),
+      room.hostColor || '#0ea5e9',
+      true
+    );
+
+    const textCol = document.createElement('div');
+    textCol.className = 'open-room-text';
+
+    const title = document.createElement('div');
+    title.className = 'open-room-title';
+    title.textContent = `${normalizeDisplayName(room.hostName, 'Player')}'s Room`;
+
+    const meta = document.createElement('div');
+    meta.className = 'open-room-meta';
+
+    const tag = document.createElement('span');
+    tag.className = `room-tag ${room.isLocal ? '' : 'tag-online'}`;
+    tag.textContent = room.isLocal ? 'LOCAL' : room.roomCode;
+
+    const details = document.createElement('span');
+    const diffShort = (DIFFICULTIES[room.difficultyId]?.label || room.difficultyLabel || 'Medium').split(' ')[0];
+    details.textContent = `${diffShort} • ${room.playerCount || 1}/${room.maxPlayers || MAX_ROOM_PLAYERS} players`;
+
+    meta.append(tag, details);
+    textCol.append(title, meta);
+    info.append(badge, textCol);
+
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'btn btn-race btn-xs';
+    joinBtn.textContent = 'Join';
+    joinBtn.dataset.joinRoomCode = room.roomCode;
+    joinBtn.addEventListener('click', () => {
+      if (inWaitingRoom) return;
+      raceSession.join(room.roomCode, { isLocalRoom: room.isLocal });
+    });
+
+    row.append(info, joinBtn);
+    container.appendChild(row);
+  }
+}
+
+function renderOpenRoomsLists() {
+  const exclude = inWaitingRoom ? raceSession.roomCode : null;
+  const localRooms = lobbyDirectory.getOpenRooms({ localOnly: true, excludeRoomCode: exclude });
+  const allRooms = lobbyDirectory.getOpenRooms({ localOnly: false, excludeRoomCode: exclude });
+
+  renderRoomListInto(
+    localOpenRoomsListEl,
+    localRooms,
+    'No open Local rooms right now — create one below!'
+  );
+  renderRoomListInto(
+    joinOpenRoomsListEl,
+    allRooms,
+    'No open rooms found yet — click Refresh or enter a Room Code below.'
+  );
+}
 
 // Live Multiplayer Troll state
 let trollMenuOpen = false;
@@ -336,6 +493,7 @@ const raceSession = new RaceSession({
     onlinePeers.clear();
     inWaitingRoom = true;
     renderWaitingRoomState();
+    publishCurrentRoomToDirectory(false);
   },
   onPeerJoined: (peerId) => {
     ensureOnlinePeer(peerId);
@@ -348,7 +506,10 @@ const raceSession = new RaceSession({
         hostId: raceSession.hostId || raceSession.localClientId,
       });
     }
-    if (inWaitingRoom) renderWaitingRoomState();
+    if (inWaitingRoom) {
+      renderWaitingRoomState();
+      publishCurrentRoomToDirectory(false);
+    }
     if (raceMode && raceType === 'online') updateRaceHUD();
     sfx.playSafeReveal(2);
   },
@@ -373,7 +534,10 @@ const raceSession = new RaceSession({
     }
 
     if (trollMenuOpen) renderTrollMenu();
-    if (inWaitingRoom) renderWaitingRoomState();
+    if (inWaitingRoom) {
+      renderWaitingRoomState();
+      publishCurrentRoomToDirectory(false);
+    }
     if (raceMode && raceType === 'online') updateRaceHUD();
   },
   onConnected: (role) => {
@@ -399,7 +563,10 @@ const raceSession = new RaceSession({
       sender.skinColor = msg.profile.skinColor || sender.skinColor;
       sender.hairColor = msg.profile.hairColor || sender.hairColor;
       updateRaceHUD();
-      if (inWaitingRoom) renderWaitingRoomState();
+      if (inWaitingRoom) {
+        renderWaitingRoomState();
+        publishCurrentRoomToDirectory(false);
+      }
       if (trollMenuOpen) renderTrollMenu();
     } else if (msg.type === 'lobby-config') {
       if (msg.hostId) {
@@ -412,7 +579,10 @@ const raceSession = new RaceSession({
         waitingDiffId = msg.difficultyId;
         waitingDiffSelect.value = waitingDiffId;
       }
-      if (inWaitingRoom) renderWaitingRoomState();
+      if (inWaitingRoom) {
+        renderWaitingRoomState();
+        publishCurrentRoomToDirectory(false);
+      }
     } else if (msg.type === 'transfer-host') {
       const targetId = msg.newHostId || raceSession.localClientId;
       const iAmNewHost = targetId === raceSession.localClientId;
@@ -422,6 +592,7 @@ const raceSession = new RaceSession({
         waitingDiffSelect.value = waitingDiffId;
       }
       renderWaitingRoomState();
+      publishCurrentRoomToDirectory(false);
       if (iAmNewHost) {
         showToast('You are now the Host! Choose a difficulty and click Start Race.', 'safe', 3200);
         sfx.playSafeReveal(3);
@@ -443,18 +614,26 @@ const raceSession = new RaceSession({
         }
         overlayRace.classList.remove('hidden');
         renderWaitingRoomState();
+        publishCurrentRoomToDirectory(false);
       }
     } else if (msg.type === 'start') {
       beginSyncedRace(msg.difficultyId, msg.seed, 'online');
     } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board && sender) {
       sender.exploredCount = msg.exploredCount ?? sender.exploredCount;
+      if (typeof msg.distanceToExit === 'number') {
+        sender.distanceToExit = msg.distanceToExit;
+      } else if (msg.cellKey) {
+        sender.distanceToExit = distanceToExit(board.cells, msg.cellKey, board.goalKey);
+      }
       updateRaceHUD();
       if (trollMenuOpen && pendingTrollId) renderTrollMenu();
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board && sender) {
       sender.bombsHit++;
       showToast(`${sender.name} hit a bomb! 5s penalty before restarting at START.`, 'safe', 2800);
-    } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board) {
-      // Opponent remains hidden from your board
+    } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board && sender) {
+      sender.distanceToExit = distanceToExit(board.cells, board.startKey, board.goalKey);
+      updateRaceHUD();
+      if (trollMenuOpen && pendingTrollId) renderTrollMenu();
     } else if (msg.type === 'troll' && raceMode && raceType === 'online' && !won && !gameOver) {
       const troll = getTrollById(msg.trollId);
       if (troll) {
@@ -466,6 +645,7 @@ const raceSession = new RaceSession({
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
       if (sender) {
         sender.exploredCount = msg.roomsCleared ?? sender.exploredCount;
+        sender.distanceToExit = 0;
       }
       updateRaceHUD();
       const winnerName = sender ? sender.name : normalizeDisplayName(msg.winnerName, 'Opponent');
@@ -544,7 +724,7 @@ function rivalDisplayName() {
   return 'Rival';
 }
 
-function makeRacerPillEl({ icon, borderColor, name, rooms, isYou = false }) {
+function makeRacerPillEl({ icon, borderColor, name, distance, isYou = false }) {
   const pill = document.createElement('div');
   pill.className = `racer-pill ${isYou ? 'racer-you' : 'racer-rival'}`;
 
@@ -555,10 +735,11 @@ function makeRacerPillEl({ icon, borderColor, name, rooms, isYou = false }) {
   const label = document.createElement('span');
   label.textContent = name;
 
-  const count = document.createElement('strong');
-  count.textContent = `${rooms}`;
+  const distEl = document.createElement('span');
+  distEl.className = 'racer-dist';
+  distEl.textContent = formatDistanceToExit(distance);
 
-  pill.append(badge, label, count);
+  pill.append(badge, label, distEl);
   return pill;
 }
 
@@ -591,7 +772,7 @@ function updateRaceHUD() {
     icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
     borderColor: playerProfile.jacketColor,
     name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
-    rooms: visited.size,
+    distance: getMyDistanceToExit(),
     isYou: true,
   });
   racePlayersListEl.appendChild(youPill);
@@ -607,7 +788,7 @@ function updateRaceHUD() {
         icon: aiProfile.icon || '🤖',
         borderColor: aiProfile.jacketColor,
         name: rivalDisplayName(),
-        rooms: aiDisplayedRoomsCount,
+        distance: aiDistanceToExit,
       })
     );
   } else {
@@ -624,7 +805,7 @@ function updateRaceHUD() {
           icon: normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
           borderColor: peer.jacketColor,
           name: normalizeDisplayName(peer.name, 'Player'),
-          rooms: peer.exploredCount,
+          distance: peer.distanceToExit,
         })
       );
     }
@@ -752,8 +933,10 @@ function renderTrollMenu() {
   trollTargetViewEl.classList.remove('hidden');
   trollTargetSubtitleEl.textContent = `Select which player gets hit by ${selectedTroll.name}:`;
 
+  // Sort opponents closest to EXIT first so you can quickly spot who is about to win!
+  const sortedPeers = [...peers].sort((a, b) => (a.distanceToExit ?? 99) - (b.distanceToExit ?? 99));
   trollTargetListEl.innerHTML = '';
-  for (const peer of peers) {
+  for (const peer of sortedPeers) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'troll-target-btn';
@@ -770,11 +953,11 @@ function renderTrollMenu() {
     nameSpan.textContent = peer.name;
     left.append(badge, nameSpan);
 
-    const roomsSpan = document.createElement('span');
-    roomsSpan.className = 'troll-target-rooms';
-    roomsSpan.textContent = `${peer.exploredCount} rooms`;
+    const distSpan = document.createElement('span');
+    distSpan.className = 'troll-target-rooms';
+    distSpan.textContent = formatDistanceToExit(peer.distanceToExit);
 
-    btn.append(left, roomsSpan);
+    btn.append(left, distSpan);
     btn.addEventListener('click', () => sendTrollToPeer(selectedTroll, peer));
     trollTargetListEl.appendChild(btn);
   }
@@ -974,9 +1157,11 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   scene3d.setRivalVisible(false);
 
   revealSafeRoom(board.startKey, { silent: true });
-  aiDisplayedRoomsCount = visited.size;
+  const startDist = distanceToExit(board.cells, board.startKey, board.goalKey);
+  aiDistanceToExit = startDist;
   for (const peer of onlinePeers.values()) {
     peer.exploredCount = visited.size;
+    peer.distanceToExit = startDist;
     peer.bombsHit = 0;
   }
 
@@ -1013,10 +1198,13 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
   }
 
   startNewGame(difficultyId, seed, { isRace: true });
+  if (type === 'online') {
+    publishCurrentRoomToDirectory(true);
+  }
 
   if (type === 'ai') {
     aiRival = new AiRival(board, selectedAiLevel);
-    aiDisplayedRoomsCount = aiRival.visited.size;
+    aiDistanceToExit = distanceToExit(board.cells, aiRival.currentKey, board.goalKey);
   } else {
     aiRival = null;
   }
@@ -1071,11 +1259,13 @@ function scheduleNextAiMove() {
       if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
 
       const outcome = aiRival.applyArrival(move.targetKey);
-      aiDisplayedRoomsCount = aiRival.visited.size;
+      aiDistanceToExit = distanceToExit(board.cells, aiRival.currentKey, board.goalKey);
       updateRaceHUD();
 
       if (outcome === 'win') {
         const elapsed = (performance.now() - startedAt) / 1000;
+        aiDistanceToExit = 0;
+        updateRaceHUD();
         finishRace(false, elapsed, rivalDisplayName());
         return;
       }
@@ -1091,6 +1281,8 @@ function scheduleNextAiMove() {
           aiRespawnTimer = null;
           if (!raceMode || raceType !== 'ai' || !aiRival || won || gameOver) return;
           aiRival.respawnAtStart();
+          aiDistanceToExit = distanceToExit(board.cells, board.startKey, board.goalKey);
+          updateRaceHUD();
           scheduleNextAiMove();
         }, RACE_BOMB_PENALTY_MS);
         return;
@@ -1102,6 +1294,7 @@ function scheduleNextAiMove() {
 }
 
 function leaveRaceMode(sendDisconnect = true) {
+  lobbyDirectory.unpublishRoom();
   if (sendDisconnect) {
     raceSession.disconnect();
   }
@@ -1296,8 +1489,13 @@ function completeMoveStep(seg) {
           respawning = false;
           scene3d.respawnPlayer();
           scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
+          updateRaceHUD();
           if (raceType === 'online') {
-            raceSession.send({ type: 'respawn', cellKey: board.startKey });
+            raceSession.send({
+              type: 'respawn',
+              cellKey: board.startKey,
+              distanceToExit: getMyDistanceToExit(),
+            });
           }
           showToast('Back at START — keep racing!', '', 1800);
           refreshHover();
@@ -1339,11 +1537,13 @@ function completeMoveStep(seg) {
     }
   }
 
+  updateRaceHUD();
   if (raceMode && raceType === 'online') {
     raceSession.send({
       type: 'pos',
       cellKey: currentRoomKey,
       exploredCount: visited.size,
+      distanceToExit: getMyDistanceToExit(),
     });
   }
 
@@ -1584,6 +1784,10 @@ function switchRaceTab(tabId) {
   }
   waitingRoomView.classList.add('hidden');
   raceLobbyStatus.classList.add('hidden');
+  if (tabId === 'local' || tabId === 'join') {
+    lobbyDirectory.scan();
+    renderOpenRoomsLists();
+  }
 }
 
 function resetLobbyViews() {
@@ -1591,6 +1795,10 @@ function resetLobbyViews() {
   raceTabsEl.classList.remove('hidden');
   waitingRoomView.classList.add('hidden');
   raceLobbyStatus.classList.add('hidden');
+  if (tabId === 'local' || tabId === 'join') {
+    lobbyDirectory.scan();
+    renderOpenRoomsLists();
+  }
 }
 
 function transferHostTo(peerId) {
@@ -1742,6 +1950,8 @@ function openRaceLobby(initialTab = 'local') {
   if (!inWaitingRoom) {
     resetLobbyViews();
     switchRaceTab(initialTab);
+    lobbyDirectory.scan();
+    renderOpenRoomsLists();
   } else {
     renderWaitingRoomState();
   }
@@ -1834,15 +2044,28 @@ tabAi.addEventListener('click', () => switchRaceTab('ai'));
 btnCloseRace.addEventListener('click', () => {
   overlayRace.classList.add('hidden');
   if (!raceMode && (inWaitingRoom || raceSession.role)) {
+    lobbyDirectory.unpublishRoom();
     raceSession.disconnect();
+    onlinePeers.clear();
     resetLobbyViews();
   }
+});
+
+btnRefreshLocalRooms.addEventListener('click', () => {
+  lobbyDirectory.scan();
+  renderOpenRoomsLists();
+});
+
+btnRefreshJoinRooms.addEventListener('click', () => {
+  lobbyDirectory.scan();
+  renderOpenRoomsLists();
 });
 
 btnEnterLocal.addEventListener('click', () => {
   waitingDiffId = raceLocalDiffSelect.value;
   waitingDiffSelect.value = waitingDiffId;
-  raceSession.enterLocalRoom();
+  const code = lobbyDirectory.pickNextFreeLocalCode();
+  raceSession.hostLocalRoom(code);
 });
 
 btnHostRace.addEventListener('click', () => {
@@ -1856,6 +2079,7 @@ waitingDiffSelect.addEventListener('change', () => {
   waitingDiffId = waitingDiffSelect.value;
   raceHostDiffSelect.value = waitingDiffId;
   raceLocalDiffSelect.value = waitingDiffId;
+  publishCurrentRoomToDirectory(false);
   if (raceSession.connected) {
     raceSession.send({
       type: 'lobby-config',
@@ -1887,6 +2111,7 @@ btnHostStartRace.addEventListener('click', () => {
 btnWaitingBack.addEventListener('click', () => {
   const wasLocal = raceSession.isLocalRoom;
   const wasHost = raceSession.role === 'host';
+  lobbyDirectory.unpublishRoom();
   raceSession.disconnect();
   onlinePeers.clear();
   resetLobbyViews();
@@ -1970,6 +2195,7 @@ btnBackWaiting.addEventListener('click', () => {
   inWaitingRoom = true;
   overlayRace.classList.remove('hidden');
   renderWaitingRoomState();
+  publishCurrentRoomToDirectory(false);
   raceSession.send({ type: 'back-to-waiting', difficultyId: waitingDiffId });
 });
 
@@ -2208,6 +2434,11 @@ function animate(now) {
 
   scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity, false, 0, 1);
 }
+
+window.addEventListener('beforeunload', () => {
+  lobbyDirectory.unpublishRoom();
+  raceSession.disconnect();
+});
 
 // Boot initial game & apply saved profile
 applyProfileToUIAndScene();

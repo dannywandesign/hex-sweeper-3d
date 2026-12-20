@@ -290,7 +290,7 @@
         <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close race menu">Close ✕</button>
         <h2>Multiplayer &amp; AI Race</h2>
         <p class="modal-desc">
-          Both racers play the <strong>exact same maze</strong> independently with their own fog of war — opponents stay hidden from your board so nobody can copy routes. Track room progress live in the top bar. First to <strong>EXIT</strong> wins!
+          All racers play the <strong>exact same maze</strong> independently with their own fog of war — opponents stay hidden from your board so nobody can copy routes. See <strong>how far each player is from EXIT</strong> live in the top bar. First to <strong>EXIT</strong> wins!
         </p>
 
         <!-- 4 Mode Tabs (hidden while inside an active Waiting Room) -->
@@ -301,10 +301,20 @@
           <button id="tab-ai" class="race-tab" role="tab" aria-selected="false">VS AI</button>
         </div>
 
-        <!-- TAB 1: LOCAL ROOM (First person in becomes Host; can transfer Host anytime!) -->
+        <!-- TAB 1: LOCAL ROOMS (See & join open local rooms, or create your own!) -->
         <div id="panel-local" class="race-panel">
           <div class="race-panel-inner">
-            <label class="field-label" for="race-local-diff-select">Default Maze Difficulty (if you are first in)</label>
+            <div class="open-rooms-section">
+              <div class="open-rooms-header">
+                <span class="field-label">Open Local Rooms</span>
+                <button id="btn-refresh-local-rooms" type="button" class="btn-mini">↻ Refresh</button>
+              </div>
+              <div id="local-open-rooms-list" class="open-rooms-list"></div>
+            </div>
+
+            <div class="panel-divider"></div>
+
+            <label class="field-label" for="race-local-diff-select">Create a Local Room</label>
             <select id="race-local-diff-select" aria-label="Local room maze difficulty">
               <option value="small">Easy (37 Rooms)</option>
               <option value="medium" selected>Medium (61 Rooms)</option>
@@ -312,14 +322,11 @@
               <option value="honeycomb">Expert (127 Rooms)</option>
               <option value="extreme">Master (169 Rooms)</option>
             </select>
-            <p class="race-box-sub">
-              Automatically connects with players on the same Wi-Fi or device. The <strong>first person</strong> in the Local Room becomes Host, can edit difficulty, and can transfer Host to the other player anytime.
-            </p>
-            <button id="btn-enter-local" class="btn btn-primary btn-lg">Enter Local Room</button>
+            <button id="btn-enter-local" class="btn btn-primary btn-lg">Create Local Room</button>
           </div>
         </div>
 
-        <!-- TAB 2: HOST PRIVATE ROOM -->
+        <!-- TAB 2: HOST ROOM -->
         <div id="panel-host" class="race-panel hidden">
           <div class="race-panel-inner">
             <label class="field-label" for="race-host-diff-select">Maze Difficulty</label>
@@ -330,15 +337,25 @@
               <option value="honeycomb">Expert (127 Rooms)</option>
               <option value="extreme">Master (169 Rooms)</option>
             </select>
-            <p class="race-box-sub">Create a private online room code and share the code or invite link with a friend.</p>
-            <button id="btn-host-race" class="btn btn-primary btn-lg">Create Private Room</button>
+            <p class="race-box-sub">Create a room that others can see in Open Rooms, or invite friends directly with the Room Code / Invite Link.</p>
+            <button id="btn-host-race" class="btn btn-primary btn-lg">Create Room</button>
           </div>
         </div>
 
-        <!-- TAB 3: JOIN PRIVATE ROOM -->
+        <!-- TAB 3: JOIN ROOM (Browse all open Local & Online rooms OR enter a code!) -->
         <div id="panel-join" class="race-panel hidden">
           <div class="race-panel-inner">
-            <label class="field-label" for="join-room-input">Private Room Code</label>
+            <div class="open-rooms-section">
+              <div class="open-rooms-header">
+                <span class="field-label">Open Rooms</span>
+                <button id="btn-refresh-join-rooms" type="button" class="btn-mini">↻ Refresh</button>
+              </div>
+              <div id="join-open-rooms-list" class="open-rooms-list"></div>
+            </div>
+
+            <div class="panel-divider"></div>
+
+            <label class="field-label" for="join-room-input">Or Join by Room Code</label>
             <div class="maze-id-row">
               <input
                 id="join-room-input"
@@ -351,7 +368,6 @@
               />
               <button id="btn-join-race" class="btn btn-race">Join</button>
             </div>
-            <p class="race-box-sub">Enter the Room Code from your friend (or open their Invite Link) to enter their Waiting Room.</p>
           </div>
         </div>
 
