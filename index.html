@@ -137,17 +137,11 @@
         </div>
       </div>
 
-      <!-- High-Contrast Always-Visible Bottom Controls Bar -->
-      <div id="controls-bar" class="controls-bar">
-        <span class="ctrl-item"><kbd>Left-Click</kbd> Jump / Open Room</span>
-        <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>Right-Click</kbd> / <kbd>A</kbd> Flag Bomb</span>
-        <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>Drag</kbd> Tilt / Rotate</span>
-        <button id="btn-toggle-controls" class="btn-controls-toggle" aria-expanded="false">
-          Keybinds &amp; Help ▴
-        </button>
-      </div>
+      <!-- Compact Collapsible Controls Dropdown Pill -->
+      <button id="btn-toggle-controls" class="controls-bar-toggle" aria-expanded="false">
+        <span>Controls</span>
+        <span id="controls-caret" class="caret-icon">▴</span>
+      </button>
     </div>
 
     <!-- Start Overlay (badge removed as requested) -->
@@ -281,8 +275,12 @@
             <div class="open-rooms-section">
               <div class="open-rooms-header">
                 <span class="field-label">Open Local Rooms</span>
-                <button id="btn-refresh-local-rooms" type="button" class="btn-mini">↻ Refresh</button>
+                <button id="btn-refresh-local-rooms" type="button" class="btn-mini btn-refresh">
+                  <span class="refresh-glyph">↻</span>
+                  <span class="refresh-label">Refresh</span>
+                </button>
               </div>
+              <div id="local-refresh-status" class="refresh-status hidden">Scanning for local rooms...</div>
               <div id="local-open-rooms-list" class="open-rooms-list"></div>
             </div>
 
@@ -322,8 +320,12 @@
             <div class="open-rooms-section">
               <div class="open-rooms-header">
                 <span class="field-label">Open Rooms</span>
-                <button id="btn-refresh-join-rooms" type="button" class="btn-mini">↻ Refresh</button>
+                <button id="btn-refresh-join-rooms" type="button" class="btn-mini btn-refresh">
+                  <span class="refresh-glyph">↻</span>
+                  <span class="refresh-label">Refresh</span>
+                </button>
               </div>
+              <div id="join-refresh-status" class="refresh-status hidden">Scanning for open rooms...</div>
               <div id="join-open-rooms-list" class="open-rooms-list"></div>
             </div>
 

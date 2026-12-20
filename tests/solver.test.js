@@ -24,6 +24,7 @@ import {
 import { AiRival } from '../src/aiRival.js';
 import {
   TROLL_OPTIONS,
+  TROLL_COOLDOWN_MS,
   resolveTrollTarget,
   getTrollById,
   checkRematchConsensus,
@@ -234,6 +235,7 @@ test('generated mazes ALWAYS require opening at least one sealed ? room to reach
 });
 
 test('multiplayer troll targeting auto-targets in 2-player rooms and opens target picker for 3+ players', () => {
+  assert.equal(TROLL_COOLDOWN_MS, 15000, 'troll button cooldown should be 15 seconds');
   assert.ok(TROLL_OPTIONS.length >= 6, 'should offer multiple troll options');
   for (const t of TROLL_OPTIONS) {
     assert.equal(getTrollById(t.id), t);

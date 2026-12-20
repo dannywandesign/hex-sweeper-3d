@@ -1,4 +1,4 @@
-export const TROLL_COOLDOWN_MS = 10000;
+export const TROLL_COOLDOWN_MS = 15000;
 
 export const TROLL_OPTIONS = [
   {

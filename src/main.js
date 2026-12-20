@@ -28,7 +28,7 @@ const PROFILE_STORAGE_KEY = 'hexsweeper3d_profile_v1';
 const DEFAULT_DISPLAY_NAME = 'Player';
 const DEFAULT_PROFILE_ICON = '⬡';
 const VALID_PROFILE_ICONS = new Set(['⬡', '⚡', '🔥', '🦊', '👾', '🚀', '👑', '🐉', '💎', '🎯']);
-const RACE_BOMB_PENALTY_MS = 5000;
+const RACE_BOMB_PENALTY_MS = 6000;
 
 function normalizeDisplayName(raw, fallback = DEFAULT_DISPLAY_NAME) {
   const clean = String(raw ?? '').trim().slice(0, 16);
@@ -61,6 +61,7 @@ const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
+const controlsCaret = document.getElementById('controls-caret');
 const btnCloseControls = document.getElementById('btn-close-controls');
 const controlsDrawer = document.getElementById('controls-drawer');
 
@@ -104,10 +105,12 @@ const raceLocalDiffSelect = document.getElementById('race-local-diff-select');
 const btnEnterLocal = document.getElementById('btn-enter-local');
 const localOpenRoomsListEl = document.getElementById('local-open-rooms-list');
 const btnRefreshLocalRooms = document.getElementById('btn-refresh-local-rooms');
+const localRefreshStatusEl = document.getElementById('local-refresh-status');
 const raceHostDiffSelect = document.getElementById('race-host-diff-select');
 const btnHostRace = document.getElementById('btn-host-race');
 const joinOpenRoomsListEl = document.getElementById('join-open-rooms-list');
 const btnRefreshJoinRooms = document.getElementById('btn-refresh-join-rooms');
+const joinRefreshStatusEl = document.getElementById('join-refresh-status');
 const joinRoomInput = document.getElementById('join-room-input');
 const btnJoinRace = document.getElementById('btn-join-race');
 
@@ -673,7 +676,7 @@ const raceSession = new RaceSession({
       if (trollMenuOpen && pendingTrollId) renderTrollMenu();
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board && sender) {
       sender.bombsHit++;
-      showToast(`${sender.name} hit a bomb! 5s penalty before restarting at START.`, 'safe', 2800);
+      showToast(`${sender.name} hit a bomb! 6s penalty before restarting at START.`, 'safe', 2800);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board && sender) {
       sender.distanceToExit = distanceToExit(board.cells, board.startKey, board.goalKey);
       updateRaceHUD();
@@ -867,6 +870,20 @@ function updateRaceHUD() {
           distance: peer.distanceToExit,
         })
       );
+    }
+  }
+
+  const totalPlayers = raceType === 'ai' ? 2 : 1 + onlinePeers.size;
+  raceBar.classList.remove('race-bar-compact', 'race-bar-ultra');
+  if (totalPlayers >= 4) {
+    raceBar.classList.add('race-bar-ultra');
+  } else if (totalPlayers === 3) {
+    raceBar.classList.add('race-bar-compact');
+  } else {
+    // Even with 2 players, if long names make the bar too wide for the viewport, step down cleanly!
+    const availW = Math.max(320, window.innerWidth - 560);
+    if (raceBar.scrollWidth > availW) {
+      raceBar.classList.add('race-bar-compact');
     }
   }
 
@@ -1394,7 +1411,7 @@ function scheduleNextAiMove() {
 
       if (outcome === 'bomb') {
         showToast(
-          `${rivalDisplayName()} hit a bomb! 5s penalty before restarting at START.`,
+          `${rivalDisplayName()} hit a bomb! 6s penalty before restarting at START.`,
           'safe',
           2800
         );
@@ -1573,7 +1590,7 @@ function completeMoveStep(seg) {
 
         let secsLeft = Math.round(RACE_BOMB_PENALTY_MS / 1000);
         showToast(
-          `BOOM! 5s penalty — restarting at START in ${secsLeft}s...`,
+          `BOOM! 6s penalty — restarting at START in ${secsLeft}s...`,
           'warn',
           RACE_BOMB_PENALTY_MS + 200
         );
@@ -1582,7 +1599,7 @@ function completeMoveStep(seg) {
           secsLeft--;
           if (secsLeft > 0 && respawning && raceMode && !won && !gameOver) {
             showToast(
-              `BOOM! 5s penalty — restarting at START in ${secsLeft}s...`,
+              `BOOM! 6s penalty — restarting at START in ${secsLeft}s...`,
               'warn',
               1500
             );
@@ -1702,7 +1719,9 @@ function setControlsExpanded(next) {
   controlsExpanded = next;
   controlsDrawer.classList.toggle('hidden', !controlsExpanded);
   btnToggleControls.setAttribute('aria-expanded', String(controlsExpanded));
-  btnToggleControls.textContent = controlsExpanded ? 'Keybinds & Help ▾' : 'Keybinds & Help ▴';
+  if (controlsCaret) {
+    controlsCaret.textContent = controlsExpanded ? '▾' : '▴';
+  }
 }
 
 function triggerVictory() {
@@ -2245,14 +2264,52 @@ btnCloseRace.addEventListener('click', () => {
   }
 });
 
-btnRefreshLocalRooms.addEventListener('click', () => {
+let refreshVisualTimer = null;
+
+function triggerRoomRefreshFeedback(btnEl, statusEl, scanMessage) {
   lobbyDirectory.scan();
   renderOpenRoomsLists();
+
+  const labelEl = btnEl?.querySelector('.refresh-label');
+  if (btnEl) {
+    btnEl.classList.add('is-refreshing');
+    btnEl.disabled = true;
+  }
+  if (labelEl) labelEl.textContent = 'Refreshing...';
+  if (statusEl) {
+    statusEl.textContent = scanMessage;
+    statusEl.classList.remove('hidden');
+  }
+
+  if (refreshVisualTimer) clearTimeout(refreshVisualTimer);
+  refreshVisualTimer = setTimeout(() => {
+    refreshVisualTimer = null;
+    renderOpenRoomsLists();
+    if (btnEl) {
+      btnEl.classList.remove('is-refreshing');
+      btnEl.disabled = false;
+    }
+    if (labelEl) labelEl.textContent = 'Refresh';
+    if (statusEl) {
+      statusEl.classList.add('hidden');
+    }
+  }, 900);
+}
+
+btnRefreshLocalRooms.addEventListener('click', () => {
+  triggerRoomRefreshFeedback(
+    btnRefreshLocalRooms,
+    localRefreshStatusEl,
+    'Scanning for local rooms...'
+  );
 });
 
 btnRefreshJoinRooms.addEventListener('click', () => {
-  lobbyDirectory.scan();
-  renderOpenRoomsLists();
+  triggerRoomRefreshFeedback(
+    btnRefreshJoinRooms,
+    joinRefreshStatusEl,
+    'Scanning for open rooms...'
+  );
 });
 
 btnEnterLocal.addEventListener('click', () => {
@@ -2629,7 +2686,7 @@ function animate(now) {
       const t = moveSegment.progress;
       jumpProgress = t;
       const smooth = t * t * (3 - 2 * t);
-      const jumpPeak = isSlowMo ? 6.2 : 4.1;
+      const jumpPeak = isSlowMo ? 5.1 : 3.0;
       const jumpY = Math.sin(Math.PI * t) * jumpPeak;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;
@@ -2643,6 +2700,10 @@ function animate(now) {
 
   scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity, false, 0, 1);
 }
+
+window.addEventListener('resize', () => {
+  if (raceMode) updateRaceHUD();
+});
 
 window.addEventListener('beforeunload', () => {
   lobbyDirectory.unpublishRoom();

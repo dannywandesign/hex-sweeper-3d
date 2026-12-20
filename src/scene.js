@@ -8,8 +8,8 @@ import {
   edgeKey,
 } from './hex.js';
 
-export const WALL_HEIGHT = 2.4;
-export const LID_HEIGHT = 2.02;
+export const WALL_HEIGHT = 1.35;
+export const LID_HEIGHT = 1.05;
 export const WALL_THICKNESS = 0.26;
 export const POST_RADIUS = 0.21;
 export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
@@ -720,7 +720,7 @@ export class HoneycombScene {
     this.bgThemeGroups = new Map();
     this.activeThemeId = 'default';
 
-    this.characterLight = new THREE.PointLight('#38bdf8', 4.5, 16, 1.4);
+    this.characterLight = new THREE.PointLight('#f8fafc', 7.2, 12, 1.4);
     this.scene.add(this.characterLight);
 
     this.fxLight = new THREE.PointLight('#ef4444', 0, 28, 1.2);
@@ -1580,14 +1580,15 @@ export class HoneycombScene {
   } = {}) {
     const group = new THREE.Group();
 
-    const haloGeo = new THREE.RingGeometry(0.68, 0.9, 24);
+    // Clean crisp base rings (thin white inner edge + soft accent outer ring) for instant readability without loud colors
+    const haloGeo = new THREE.RingGeometry(0.64, 0.86, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
         color: jacketColor,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.85,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -1595,23 +1596,42 @@ export class HoneycombScene {
     halo.position.y = 0.08;
     group.add(halo);
 
+    const innerRimGeo = new THREE.RingGeometry(0.56, 0.64, 24);
+    innerRimGeo.rotateX(-Math.PI / 2);
+    const innerRim = new THREE.Mesh(
+      innerRimGeo,
+      new THREE.MeshBasicMaterial({
+        color: '#f8fafc',
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    innerRim.position.y = 0.09;
+    group.add(innerRim);
+
     const bodyGroup = new THREE.Group();
 
     const matSkin = new THREE.MeshStandardMaterial({
       color: skinColor,
-      roughness: 0.55,
+      emissive: skinColor,
+      emissiveIntensity: 0.14,
+      roughness: 0.5,
       metalness: 0.05,
     });
     const matHair = new THREE.MeshStandardMaterial({
       color: hairColor,
-      roughness: 0.7,
-      metalness: 0.1,
+      emissive: '#334155',
+      emissiveIntensity: 0.12,
+      roughness: 0.65,
+      metalness: 0.12,
     });
     const matJacket = new THREE.MeshStandardMaterial({
       color: jacketColor,
       emissive: jacketColor,
-      emissiveIntensity: 0.22,
-      roughness: 0.45,
+      emissiveIntensity: 0.34,
+      roughness: 0.4,
       metalness: 0.15,
     });
     const matPants = new THREE.MeshStandardMaterial({
@@ -1723,6 +1743,18 @@ export class HoneycombScene {
     rightEye.position.set(0.12, 2.19, 0.33);
     bodyGroup.add(leftEye, rightEye);
 
+    // Subtle crisp white overhead marker diamond (small, neutral, makes player instantly spot-able from bird's-eye!)
+    const markerGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: '#f8fafc',
+      transparent: true,
+      opacity: 0.9,
+    });
+    const overheadMarker = new THREE.Mesh(markerGeo, markerMat);
+    overheadMarker.scale.set(0.85, 1.2, 0.85);
+    overheadMarker.position.set(0, 3.05, 0);
+    bodyGroup.add(overheadMarker);
+
     bodyGroup.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
     });
@@ -1730,6 +1762,8 @@ export class HoneycombScene {
     group.userData = {
       bodyGroup,
       halo,
+      innerRim,
+      overheadMarker,
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
@@ -1753,10 +1787,13 @@ export class HoneycombScene {
       matPackStrip.color.set(jacketColor);
       halo.material.color.set(jacketColor);
       if (which === 'player') {
-        this.characterLight.color.set(jacketColor);
+        this.characterLight.color.set('#f8fafc');
       }
     }
-    if (skinColor) matSkin.color.set(skinColor);
+    if (skinColor) {
+      matSkin.color.set(skinColor);
+      matSkin.emissive.set(skinColor);
+    }
     if (hairColor) matHair.color.set(hairColor);
   }
 
@@ -1892,7 +1929,7 @@ export class HoneycombScene {
 
       // 3D Bomb Orb
       const bombGroup = new THREE.Group();
-      bombGroup.position.y = 1.2;
+      bombGroup.position.y = 0.9;
       bombGroup.visible = false;
       const bombCore = new THREE.Mesh(
         new THREE.IcosahedronGeometry(0.85, 1),
@@ -2431,12 +2468,19 @@ export class HoneycombScene {
     const {
       bodyGroup,
       halo,
+      innerRim,
+      overheadMarker,
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
       rightLegPivot,
     } = piece.userData;
-    const baseHaloOpacity = 0.78;
+    const baseHaloOpacity = 0.85;
+
+    if (overheadMarker) {
+      overheadMarker.rotation.y = elapsed * 2.2;
+      overheadMarker.position.y = 3.02 + Math.sin(elapsed * 4.2) * 0.14;
+    }
 
     if (isJumping) {
       const arc = Math.sin(jumpProgress * Math.PI);
@@ -2454,6 +2498,10 @@ export class HoneycombScene {
       const heightFactor = Math.max(0.35, 1 - jumpHeight * 0.14);
       halo.scale.set(heightFactor, heightFactor, 1);
       halo.material.opacity = baseHaloOpacity * heightFactor;
+      if (innerRim) {
+        innerRim.scale.set(heightFactor, heightFactor, 1);
+        innerRim.material.opacity = 0.92 * heightFactor;
+      }
     } else {
       const breathe = Math.sin(elapsed * 2.8);
       bodyGroup.position.y = Math.max(0, breathe) * 0.04;
@@ -2466,9 +2514,13 @@ export class HoneycombScene {
       leftLegPivot.rotation.x = 0;
       rightLegPivot.rotation.x = 0;
 
-      const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.06;
+      const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.07;
       halo.scale.set(haloScale, haloScale, 1);
       halo.material.opacity = baseHaloOpacity;
+      if (innerRim) {
+        innerRim.scale.set(haloScale, haloScale, 1);
+        innerRim.material.opacity = 0.92;
+      }
     }
   }
 
@@ -2542,7 +2594,7 @@ export class HoneycombScene {
     for (const room of this.rooms.values()) {
       if (room.bombGroup.visible) {
         room.bombGroup.rotation.y += dt * 1.8;
-        room.bombGroup.position.y = 1.2 + Math.sin(elapsed * 4.5) * 0.14;
+        room.bombGroup.position.y = 0.9 + Math.sin(elapsed * 4.5) * 0.12;
       }
       if (room.flagGroup.visible) {
         room.flagGroup.rotation.y = Math.sin(elapsed * 2.2) * 0.18;

@@ -493,6 +493,69 @@ select:focus {
   font-weight: 700;
 }
 
+/* Auto-compact race bar text & pills when more players would extend the UI */
+.race-bar.race-bar-compact {
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 10.5px;
+  max-width: min(630px, calc(100vw - 28px));
+}
+
+.race-bar.race-bar-compact .race-players-list {
+  gap: 5px;
+}
+
+.race-bar.race-bar-compact .racer-pill {
+  gap: 4px;
+  padding: 2px 7px;
+}
+
+.race-bar.race-bar-compact .profile-avatar-badge {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+
+.race-bar.race-bar-compact .racer-dist {
+  font-size: 10px;
+}
+
+.race-bar.race-bar-compact .btn-xs {
+  padding: 3px 7px;
+  font-size: 10px;
+}
+
+.race-bar.race-bar-ultra {
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 9.5px;
+  max-width: min(690px, calc(100vw - 24px));
+}
+
+.race-bar.race-bar-ultra .race-players-list {
+  gap: 4px;
+}
+
+.race-bar.race-bar-ultra .racer-pill {
+  gap: 3px;
+  padding: 2px 5px;
+}
+
+.race-bar.race-bar-ultra .profile-avatar-badge {
+  width: 17px;
+  height: 17px;
+  font-size: 10px;
+}
+
+.race-bar.race-bar-ultra .racer-dist {
+  font-size: 9px;
+}
+
+.race-bar.race-bar-ultra .btn-xs {
+  padding: 3px 6px;
+  font-size: 9.5px;
+}
+
 .race-players-list {
   display: flex;
   align-items: center;
@@ -953,6 +1016,42 @@ select:focus {
   gap: 8px;
 }
 
+.btn-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.refresh-glyph {
+  display: inline-block;
+  line-height: 1;
+}
+
+.btn-refresh.is-refreshing {
+  border-color: rgba(103, 232, 249, 0.85);
+  background: rgba(34, 211, 238, 0.25);
+  color: #ffffff;
+}
+
+.btn-refresh.is-refreshing .refresh-glyph {
+  animation: spin360 0.7s linear infinite;
+}
+
+@keyframes spin360 {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.refresh-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: #67e8f9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px;
+}
+
 .open-rooms-list {
   display: flex;
   flex-direction: column;
@@ -1393,50 +1492,37 @@ button:disabled {
   flex-shrink: 0;
 }
 
-/* High-Contrast Bottom Bar */
-.controls-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  padding: 9px 14px 9px 18px;
-  border-radius: 999px;
-  background: rgba(11, 19, 36, 0.94);
-  backdrop-filter: blur(12px);
-  border: 1.5px solid rgba(56, 189, 248, 0.45);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
-  font-size: 13px;
-  font-weight: 600;
-  color: #e2e8f0;
-}
-
-.ctrl-item {
+/* Compact Collapsible Bottom Controls Dropdown Pill */
+.controls-bar-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.ctrl-sep {
-  color: rgba(148, 163, 184, 0.45);
-}
-
-.btn-controls-toggle {
-  margin-left: 4px;
-  padding: 5px 12px;
+  gap: 8px;
+  padding: 7px 15px;
   border-radius: 999px;
-  border: 1px solid rgba(34, 211, 238, 0.65);
-  background: rgba(34, 211, 238, 0.16);
-  color: #67e8f9;
-  font-size: 12px;
+  background: rgba(11, 19, 36, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(56, 189, 248, 0.48);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.58);
+  color: #e0f2fe;
+  font-size: 12.5px;
   font-weight: 800;
+  letter-spacing: 0.03em;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 
-.btn-controls-toggle:hover {
-  background: rgba(34, 211, 238, 0.28);
+.controls-bar-toggle:hover {
+  background: rgba(20, 35, 62, 0.96);
+  border-color: #67e8f9;
   color: #ffffff;
+}
+
+.controls-bar-toggle:active {
+  transform: translateY(1px);
+}
+
+.controls-bar-toggle .caret-icon {
+  color: var(--cyan);
 }
 
 kbd {
