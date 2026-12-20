@@ -123,11 +123,30 @@ export class LobbyDirectory {
       this._deleteRoom(info.roomCode);
       return;
     }
-    this.rooms.set(info.roomCode, {
+    const existing = this.rooms.get(info.roomCode);
+    const next = {
       ...info,
+      firstSeenAt: existing?.firstSeenAt || Date.now(),
       updatedAt: Date.now(),
-    });
-    this._emit();
+    };
+
+    // Only re-render the Open Rooms UI if this is a new room or a visible field actually changed
+    // (prevents constant DOM flickering/swapping on 1.8s heartbeats while clicking Join!)
+    const visibleChanged =
+      !existing ||
+      existing.isLocal !== next.isLocal ||
+      existing.hostName !== next.hostName ||
+      existing.hostIcon !== next.hostIcon ||
+      existing.hostColor !== next.hostColor ||
+      existing.difficultyId !== next.difficultyId ||
+      existing.difficultyLabel !== next.difficultyLabel ||
+      existing.playerCount !== next.playerCount ||
+      existing.maxPlayers !== next.maxPlayers;
+
+    this.rooms.set(info.roomCode, next);
+    if (visibleChanged) {
+      this._emit();
+    }
   }
 
   _deleteRoom(roomCode) {
@@ -162,9 +181,10 @@ export class LobbyDirectory {
       if (localOnly && !info.isLocal) continue;
       list.push(info);
     }
+    // Stable deterministic order (Local first, then roomCode) — NEVER sort by heartbeat updatedAt!
     list.sort((a, b) => {
       if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
+      return String(a.roomCode || '').localeCompare(String(b.roomCode || ''));
     });
     return list;
   }
