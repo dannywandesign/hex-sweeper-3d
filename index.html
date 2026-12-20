@@ -66,37 +66,25 @@
       </div>
     </aside>
 
-    <!-- Top-Center Live Race Bar (supports 2–6 players + live Multiplayer Troll menu!) -->
+    <!-- Top-Center Prominent Race Mode Launcher (visible in Solo mode; replaced by #race-bar during a race) -->
+    <div id="race-launcher" class="race-launcher">
+      <button id="btn-race" class="btn btn-race btn-race-hero" title="Local / Online Multiplayer, Crossfire Duel &amp; VS AI">
+        <span class="race-hero-icon">⚔️</span>
+        <span>Race Mode</span>
+      </button>
+    </div>
+
+    <!-- Top-Center Live Race Bar (supports 2–6 players in Classic Race & Crossfire Duel) -->
     <div id="race-bar" class="race-bar hidden">
+      <span id="race-mode-pill" class="race-mode-pill hidden">⚔️ Crossfire</span>
       <div id="race-players-list" class="race-players-list"></div>
-      <button id="btn-troll-toggle" class="btn btn-troll btn-xs hidden" title="Send a prank to another player!">😈 Troll</button>
       <button id="btn-leave-race" class="btn btn-ghost btn-xs">Leave</button>
     </div>
 
-    <!-- Live Multiplayer Troll Popover (auto-targets in 2P, lets you pick target in 3+P!) -->
-    <div id="troll-menu" class="troll-menu hidden" role="dialog" aria-label="Multiplayer Troll Menu">
-      <div class="troll-menu-header">
-        <span id="troll-menu-title" class="troll-menu-title">😈 PICK A TROLL</span>
-        <button id="btn-troll-close" class="btn btn-ghost btn-xs" aria-label="Close troll menu">✕</button>
-      </div>
-      <div id="troll-options-grid" class="troll-options-grid"></div>
-      <div id="troll-target-view" class="troll-target-view hidden">
-        <button id="btn-troll-back" class="btn btn-secondary btn-xs">← Back to Trolls</button>
-        <div id="troll-target-subtitle" class="troll-target-subtitle">Choose who gets trolled:</div>
-        <div id="troll-target-list" class="troll-target-list"></div>
-      </div>
-    </div>
-
-    <!-- Incoming Troll Visual FX Layers (strictly non-game-breaking & temporary!) -->
-    <div id="troll-alert-banner" class="troll-alert-banner hidden" aria-live="polite"></div>
-    <div id="troll-fog-overlay" class="troll-fog-overlay hidden" aria-hidden="true"></div>
-    <div id="troll-popups-layer" class="troll-popups-layer hidden"></div>
-
-    <!-- Top-Right HUD: Profile, Race Mode, Reset View & Sound -->
+    <!-- Top-Right HUD: Profile, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
         <button id="btn-profile" class="btn btn-icon" title="Customize Player Profile &amp; Style">Profile</button>
-        <button id="btn-race" class="btn btn-race" title="Local / Online Race &amp; VS AI">Race Mode</button>
         <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
       </div>
@@ -258,7 +246,7 @@
         <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close race menu">Close ✕</button>
         <h2>Multiplayer &amp; AI Race</h2>
         <p class="modal-desc">
-          All racers play the <strong>exact same maze</strong> independently with their own fog of war — opponents stay hidden from your board so nobody can copy routes. See <strong>how far each player is from EXIT</strong> live in the top bar. First to <strong>EXIT</strong> wins!
+          Play <strong>Classic Race</strong> (shared maze, hidden rivals) or <strong>Crossfire Duel</strong> (opposite hexagon corners, unique mazes, live visible moves &amp; tile battles). The Host sets the game mode and difficulty inside the waiting room.
         </p>
 
         <!-- 4 Mode Tabs (hidden while inside an active Waiting Room) -->
@@ -286,14 +274,7 @@
 
             <div class="panel-divider"></div>
 
-            <label class="field-label" for="race-local-diff-select">Create a Local Room</label>
-            <select id="race-local-diff-select" aria-label="Local room maze difficulty">
-              <option value="small">Easy (37 Rooms)</option>
-              <option value="medium" selected>Medium (61 Rooms)</option>
-              <option value="large">Hard (91 Rooms)</option>
-              <option value="honeycomb">Expert (127 Rooms)</option>
-              <option value="extreme">Master (169 Rooms)</option>
-            </select>
+            <p class="race-box-sub">Open a local waiting room — you'll choose the game mode and maze difficulty once inside.</p>
             <button id="btn-enter-local" class="btn btn-primary btn-lg">Create Local Room</button>
           </div>
         </div>
@@ -301,15 +282,7 @@
         <!-- TAB 2: HOST ROOM -->
         <div id="panel-host" class="race-panel hidden">
           <div class="race-panel-inner">
-            <label class="field-label" for="race-host-diff-select">Maze Difficulty</label>
-            <select id="race-host-diff-select" aria-label="Host race maze difficulty">
-              <option value="small">Easy (37 Rooms)</option>
-              <option value="medium" selected>Medium (61 Rooms)</option>
-              <option value="large">Hard (91 Rooms)</option>
-              <option value="honeycomb">Expert (127 Rooms)</option>
-              <option value="extreme">Master (169 Rooms)</option>
-            </select>
-            <p class="race-box-sub">Create a room that others can see in Open Rooms, or invite friends directly with the Room Code / Invite Link.</p>
+            <p class="race-box-sub">Create a room that others can see in Open Rooms, or invite friends directly with the Room Code / Invite Link. You'll set the game mode and maze difficulty inside the waiting room.</p>
             <button id="btn-host-race" class="btn btn-primary btn-lg">Create Room</button>
           </div>
         </div>
@@ -392,6 +365,15 @@
 
             <!-- Host Controls (visible ONLY to current Host!) -->
             <div id="waiting-host-controls" class="race-panel-inner">
+              <span class="field-label">Game Mode (Host Control)</span>
+              <div id="waiting-mode-group" class="mode-toggle-group" role="radiogroup" aria-label="Multiplayer game mode">
+                <button type="button" class="mode-toggle-btn active" data-game-mode="classic">🏁 Classic Race</button>
+                <button type="button" class="mode-toggle-btn" data-game-mode="crossfire">⚔️ Crossfire Duel</button>
+              </div>
+              <p id="waiting-mode-desc" class="race-box-sub">
+                All players share the exact same maze from START to EXIT. Opponents stay hidden so nobody can copy paths.
+              </p>
+
               <label class="field-label" for="waiting-diff-select">Maze Difficulty (Host Control)</label>
               <select id="waiting-diff-select" aria-label="Waiting room maze difficulty">
                 <option value="small">Easy (37 Rooms)</option>
@@ -408,6 +390,10 @@
             <!-- Guest Controls (visible ONLY to Guest!) -->
             <div id="waiting-guest-controls" class="race-panel-inner hidden">
               <div class="guest-diff-box">
+                <span class="stat-label">GAME MODE</span>
+                <strong id="guest-mode-label">Classic Race</strong>
+              </div>
+              <div class="guest-diff-box">
                 <span class="stat-label">MAZE DIFFICULTY</span>
                 <strong id="guest-diff-label">Medium (61 Rooms)</strong>
               </div>
@@ -419,6 +405,64 @@
         </div>
 
         <div id="race-lobby-status" class="race-lobby-status hidden"></div>
+      </div>
+    </div>
+
+    <!-- Crossfire Duel Head-to-Head Battle Modal (Hex Clash) -->
+    <div id="overlay-battle" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Hex Clash Battle">
+      <div class="modal-card battle-card">
+        <div class="battle-top-row">
+          <span class="modal-badge danger">⚔️ HEX CLASH</span>
+          <span id="battle-round-pill" class="diff-pill">ROUND 1</span>
+        </div>
+        <h2 id="battle-title">Tile Battle!</h2>
+        <p id="battle-subtitle" class="modal-desc">
+          Two explorers landed on the same hex! Winner stays alive — loser explodes and goes back to START.
+        </p>
+
+        <div class="battle-fighters">
+          <div class="battle-fighter" id="battle-fighter-you">
+            <span id="battle-you-badge" class="profile-avatar-badge battle-avatar">⬡</span>
+            <span id="battle-you-name" class="battle-fighter-name">You</span>
+            <span id="battle-you-pick" class="battle-pick-chip">Choosing...</span>
+          </div>
+          <span class="battle-vs">VS</span>
+          <div class="battle-fighter" id="battle-fighter-opp">
+            <span id="battle-opp-badge" class="profile-avatar-badge battle-avatar">⬡</span>
+            <span id="battle-opp-name" class="battle-fighter-name">Opponent</span>
+            <span id="battle-opp-pick" class="battle-pick-chip">Choosing...</span>
+          </div>
+        </div>
+
+        <div class="battle-timer-wrap">
+          <div class="battle-timer-track">
+            <div id="battle-timer-fill" class="battle-timer-fill"></div>
+          </div>
+          <span id="battle-timer-text" class="battle-timer-text">6.0s</span>
+        </div>
+
+        <div id="battle-status-banner" class="battle-status-banner">Choose Strike, Shield, or Surge!</div>
+
+        <div id="battle-moves-grid" class="battle-moves-grid">
+          <button type="button" class="battle-move-btn" data-battle-move="strike">
+            <span class="battle-move-key">1</span>
+            <span class="battle-move-icon">⚔️</span>
+            <span class="battle-move-name">Strike</span>
+            <span class="battle-move-hint">Beats ⚡ Surge</span>
+          </button>
+          <button type="button" class="battle-move-btn" data-battle-move="shield">
+            <span class="battle-move-key">2</span>
+            <span class="battle-move-icon">🛡️</span>
+            <span class="battle-move-name">Shield</span>
+            <span class="battle-move-hint">Beats ⚔️ Strike</span>
+          </button>
+          <button type="button" class="battle-move-btn" data-battle-move="surge">
+            <span class="battle-move-key">3</span>
+            <span class="battle-move-icon">⚡</span>
+            <span class="battle-move-name">Surge</span>
+            <span class="battle-move-hint">Beats 🛡️ Shield</span>
+          </button>
+        </div>
       </div>
     </div>
 

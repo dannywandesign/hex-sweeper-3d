@@ -10,13 +10,16 @@ import {
 } from './multiplayer.js';
 import { AiRival, AI_LEVELS } from './aiRival.js';
 import {
-  TROLL_OPTIONS,
-  TROLL_COOLDOWN_MS,
-  TROLL_POPUP_MESSAGES,
-  getTrollById,
-  resolveTrollTarget,
+  GAME_MODES,
+  BATTLE_ROUND_MS,
+  BATTLE_SUDDEN_DEATH_MS,
+  BATTLE_IMMUNITY_MS,
+  getBattleMove,
+  assignCrossfireCorners,
+  isBattleSafeTile,
+  resolveBattleRound,
   checkRematchConsensus,
-} from './trolls.js';
+} from './gameModes.js';
 
 const AI_DESC = {
   easy: '<strong>Easy AI:</strong> Relaxed pace, wanders a bit, and occasionally triggers bombs.',
@@ -101,12 +104,10 @@ const panelHost = document.getElementById('panel-host');
 const panelJoin = document.getElementById('panel-join');
 const panelAi = document.getElementById('panel-ai');
 
-const raceLocalDiffSelect = document.getElementById('race-local-diff-select');
 const btnEnterLocal = document.getElementById('btn-enter-local');
 const localOpenRoomsListEl = document.getElementById('local-open-rooms-list');
 const btnRefreshLocalRooms = document.getElementById('btn-refresh-local-rooms');
 const localRefreshStatusEl = document.getElementById('local-refresh-status');
-const raceHostDiffSelect = document.getElementById('race-host-diff-select');
 const btnHostRace = document.getElementById('btn-host-race');
 const joinOpenRoomsListEl = document.getElementById('join-open-rooms-list');
 const btnRefreshJoinRooms = document.getElementById('btn-refresh-join-rooms');
@@ -129,32 +130,38 @@ const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
 const btnCopyInviteLink = document.getElementById('btn-copy-invite-link');
 const rosterListEl = document.getElementById('roster-list');
 const waitingHostControls = document.getElementById('waiting-host-controls');
+const waitingModeBtns = [...document.querySelectorAll('#waiting-mode-group .mode-toggle-btn')];
+const waitingModeDescEl = document.getElementById('waiting-mode-desc');
 const waitingDiffSelect = document.getElementById('waiting-diff-select');
 const btnHostStartRace = document.getElementById('btn-host-start-race');
 const waitingGuestControls = document.getElementById('waiting-guest-controls');
+const guestModeLabel = document.getElementById('guest-mode-label');
 const guestDiffLabel = document.getElementById('guest-diff-label');
 const guestWaitingBanner = document.getElementById('guest-waiting-banner');
 const raceLobbyStatus = document.getElementById('race-lobby-status');
 
-// Top-center live race bar, Troll UI & countdown
+// Top-center Race launcher, live race bar, Battle modal & countdown
+const raceLauncher = document.getElementById('race-launcher');
 const raceBar = document.getElementById('race-bar');
+const raceModePill = document.getElementById('race-mode-pill');
 const racePlayersListEl = document.getElementById('race-players-list');
-const btnTrollToggle = document.getElementById('btn-troll-toggle');
 const btnLeaveRace = document.getElementById('btn-leave-race');
 const raceCountdownEl = document.getElementById('race-countdown');
 
-const trollMenuEl = document.getElementById('troll-menu');
-const trollMenuTitleEl = document.getElementById('troll-menu-title');
-const btnTrollClose = document.getElementById('btn-troll-close');
-const trollOptionsGridEl = document.getElementById('troll-options-grid');
-const trollTargetViewEl = document.getElementById('troll-target-view');
-const btnTrollBack = document.getElementById('btn-troll-back');
-const trollTargetSubtitleEl = document.getElementById('troll-target-subtitle');
-const trollTargetListEl = document.getElementById('troll-target-list');
-
-const trollAlertBannerEl = document.getElementById('troll-alert-banner');
-const trollFogOverlayEl = document.getElementById('troll-fog-overlay');
-const trollPopupsLayerEl = document.getElementById('troll-popups-layer');
+const overlayBattle = document.getElementById('overlay-battle');
+const battleRoundPill = document.getElementById('battle-round-pill');
+const battleTitleEl = document.getElementById('battle-title');
+const battleSubtitleEl = document.getElementById('battle-subtitle');
+const battleYouBadge = document.getElementById('battle-you-badge');
+const battleYouName = document.getElementById('battle-you-name');
+const battleYouPick = document.getElementById('battle-you-pick');
+const battleOppBadge = document.getElementById('battle-opp-badge');
+const battleOppName = document.getElementById('battle-opp-name');
+const battleOppPick = document.getElementById('battle-opp-pick');
+const battleTimerFill = document.getElementById('battle-timer-fill');
+const battleTimerText = document.getElementById('battle-timer-text');
+const battleStatusBanner = document.getElementById('battle-status-banner');
+const battleMoveBtns = [...document.querySelectorAll('.battle-move-btn')];
 
 const overlayEnd = document.getElementById('overlay-end');
 const endBadge = document.getElementById('end-badge');
@@ -234,6 +241,12 @@ function ensureOnlinePeer(peerId) {
       exploredCount: 0,
       distanceToExit: board ? board.radius * 2 : 8,
       bombsHit: 0,
+      currentCellKey: null,
+      startKey: null,
+      goalKey: null,
+      alive: true,
+      inBattleId: null,
+      battleImmunityUntil: 0,
     });
   }
   return onlinePeers.get(peerId);
@@ -355,6 +368,9 @@ let raceType = null; // 'online' | 'ai'
 let activeRaceTab = 'local'; // 'local' | 'host' | 'join' | 'ai'
 let inWaitingRoom = false;
 let waitingDiffId = 'medium';
+let waitingGameMode = 'classic'; // 'classic' | 'crossfire'
+let activeGameMode = 'classic'; // mode of the currently running match
+let crossfireAssignments = null; // playerId -> { playerId, slot, cornerName, startKey, goalKey, playerSeed }
 let selectedAiLevel = 'medium';
 let aiRival = null;
 let aiThinkTimer = null;
@@ -367,6 +383,13 @@ let myBombsHit = 0;
 let aiDistanceToExit = 8;
 const rematchVotes = new Set(); // clientIds who voted to rematch after an online race ends
 let rematchLaunching = false;
+
+// Crossfire Duel Battle state
+let myBattleImmunityUntil = 0;
+let myActiveBattle = null; // local player's active Hex Clash UI state
+const hostActiveBattles = new Map(); // host-authoritative: battleId -> battle record
+let battleCloseTimer = null;
+let battleRespawnTimer = null;
 
 // Live Open Rooms Directory (shows open Local & Host rooms so players can browse & join!)
 const lobbyDirectory = new LobbyDirectory({
@@ -389,6 +412,7 @@ function publishCurrentRoomToDirectory(inProgress = false) {
     hostColor: hostInfo.color,
     difficultyId: waitingDiffId,
     difficultyLabel: diff.label,
+    gameMode: waitingGameMode,
     playerCount: onlinePeers.size + 1,
     maxPlayers: MAX_ROOM_PLAYERS,
     inProgress: Boolean(inProgress),
@@ -438,11 +462,19 @@ function renderRoomListInto(container, rooms, emptyText) {
     tag.className = `room-tag ${room.isLocal ? '' : 'tag-online'}`;
     tag.textContent = room.isLocal ? 'LOCAL' : room.roomCode;
 
+    meta.appendChild(tag);
+    if (room.gameMode === 'crossfire') {
+      const modeTag = document.createElement('span');
+      modeTag.className = 'room-tag tag-crossfire';
+      modeTag.textContent = '⚔️ Crossfire';
+      meta.appendChild(modeTag);
+    }
+
     const details = document.createElement('span');
     const diffShort = (DIFFICULTIES[room.difficultyId]?.label || room.difficultyLabel || 'Medium').split(' ')[0];
     details.textContent = `${diffShort} • ${room.playerCount || 1}/${room.maxPlayers || MAX_ROOM_PLAYERS} players`;
 
-    meta.append(tag, details);
+    meta.appendChild(details);
     textCol.append(title, meta);
     info.append(badge, textCol);
 
@@ -478,16 +510,6 @@ function renderOpenRoomsLists() {
   );
 }
 
-// Live Multiplayer Troll state
-let trollMenuOpen = false;
-let pendingTrollId = null;
-let trollCooldownUntil = 0;
-let trollCooldownTickTimer = null;
-let slowMoUntil = 0;
-let trollAlertTimer = null;
-let trollFogTimer = null;
-let trollPopupsTimer = null;
-
 const raceSession = new RaceSession({
   onStatus: (text, state) => {
     raceLobbyStatus.textContent = text;
@@ -501,12 +523,13 @@ const raceSession = new RaceSession({
   },
   onPeerJoined: (peerId) => {
     const peer = ensureOnlinePeer(peerId);
-    // Share our profile with the newcomer & send current lobby difficulty if we are Host
+    // Share our profile with the newcomer & send current lobby settings if we are Host
     raceSession.send({ type: 'profile', profile: { ...playerProfile } });
     if (raceSession.role === 'host') {
       raceSession.send({
         type: 'lobby-config',
         difficultyId: waitingDiffId,
+        gameMode: waitingGameMode,
         hostId: raceSession.hostId || raceSession.localClientId,
       });
     }
@@ -528,6 +551,15 @@ const raceSession = new RaceSession({
     const leavingName = leaving ? leaving.name : 'A player';
     onlinePeers.delete(peerId);
     rematchVotes.delete(peerId);
+    scene3d.removeRemotePlayer(peerId);
+
+    // If this player was in an active Crossfire battle, forfeit cleanly so the opponent wins immediately!
+    if (raceSession.role === 'host') {
+      hostHandleBattleForfeit(peerId);
+    } else if (myActiveBattle && myActiveBattle.oppId === peerId && !myActiveBattle.resolved) {
+      clearBattleState();
+      showToast(`${leavingName} left during the battle — you stay alive!`, 'safe', 2800);
+    }
 
     // If the logical Host disconnected and we are the Room Hub, reclaim Host automatically so nobody gets stuck!
     if (peerId === raceSession.hostId && raceSession.isRoomHub) {
@@ -536,6 +568,7 @@ const raceSession = new RaceSession({
         type: 'transfer-host',
         newHostId: raceSession.localClientId,
         difficultyId: waitingDiffId,
+        gameMode: waitingGameMode,
       });
       showToast(`${leavingName} left — Host returned to you.`, 'warn', 2800);
     } else if (raceMode && raceType === 'online') {
@@ -544,7 +577,6 @@ const raceSession = new RaceSession({
       showToast(`${leavingName} left the waiting room.`, 'warn', 2400);
     }
 
-    if (trollMenuOpen) renderTrollMenu();
     if (inWaitingRoom) {
       renderWaitingRoomState();
       publishCurrentRoomToDirectory(false);
@@ -559,18 +591,22 @@ const raceSession = new RaceSession({
   },
   onKicked: (wasLocal = false) => {
     clearTimers();
-    clearAllTrolls();
+    clearBattleState();
     rematchVotes.clear();
     rematchLaunching = false;
     onlinePeers.clear();
     lobbyDirectory.unpublishRoom();
     raceMode = false;
     raceType = null;
+    activeGameMode = 'classic';
+    crossfireAssignments = null;
     aiRival = null;
     inWaitingRoom = false;
     raceBar.classList.add('hidden');
+    raceLauncher.classList.remove('hidden');
     overlayEnd.classList.add('hidden');
     scene3d.setRivalVisible(false);
+    scene3d.clearRemotePlayers();
     diffSelect.disabled = false;
     btnNew.disabled = false;
     resetLobbyViews();
@@ -586,6 +622,7 @@ const raceSession = new RaceSession({
       raceSession.send({
         type: 'lobby-config',
         difficultyId: waitingDiffId,
+        gameMode: waitingGameMode,
         hostId: raceSession.hostId || raceSession.localClientId,
       });
     }
@@ -601,12 +638,22 @@ const raceSession = new RaceSession({
       sender.jacketColor = msg.profile.jacketColor || sender.jacketColor;
       sender.skinColor = msg.profile.skinColor || sender.skinColor;
       sender.hairColor = msg.profile.hairColor || sender.hairColor;
+      if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+        scene3d.upsertRemotePlayer(sender.id, {
+          name: sender.name,
+          icon: sender.icon,
+          jacketColor: sender.jacketColor,
+          skinColor: sender.skinColor,
+          hairColor: sender.hairColor,
+          cellKey: sender.currentCellKey,
+          visible: sender.alive,
+        });
+      }
       updateRaceHUD();
       if (inWaitingRoom) {
         renderWaitingRoomState();
         publishCurrentRoomToDirectory(false);
       }
-      if (trollMenuOpen) renderTrollMenu();
     } else if (msg.type === 'lobby-config') {
       if (msg.hostId) {
         raceSession.setRole(
@@ -617,6 +664,9 @@ const raceSession = new RaceSession({
       if (DIFFICULTIES[msg.difficultyId]) {
         waitingDiffId = msg.difficultyId;
         waitingDiffSelect.value = waitingDiffId;
+      }
+      if (msg.gameMode && GAME_MODES[msg.gameMode]) {
+        waitingGameMode = msg.gameMode;
       }
       if (inWaitingRoom) {
         renderWaitingRoomState();
@@ -630,10 +680,13 @@ const raceSession = new RaceSession({
         waitingDiffId = msg.difficultyId;
         waitingDiffSelect.value = waitingDiffId;
       }
+      if (msg.gameMode && GAME_MODES[msg.gameMode]) {
+        waitingGameMode = msg.gameMode;
+      }
       renderWaitingRoomState();
       publishCurrentRoomToDirectory(false);
       if (iAmNewHost) {
-        showToast('You are now the Host! Choose a difficulty and click Start Race.', 'safe', 3200);
+        showToast('You are now the Host! Choose a mode & difficulty and click Start Race.', 'safe', 3200);
         sfx.playSafeReveal(3);
       } else {
         showToast(`${getHostDisplayName()} is now the Host.`, '', 2400);
@@ -641,17 +694,24 @@ const raceSession = new RaceSession({
     } else if (msg.type === 'back-to-waiting') {
       if (raceSession.connected) {
         clearTimers();
-        clearAllTrolls();
+        clearBattleState();
         rematchVotes.clear();
         rematchLaunching = false;
         raceMode = false;
+        activeGameMode = 'classic';
+        crossfireAssignments = null;
         raceBar.classList.add('hidden');
+        raceLauncher.classList.remove('hidden');
         overlayEnd.classList.add('hidden');
         scene3d.setRivalVisible(false);
+        scene3d.clearRemotePlayers();
         inWaitingRoom = true;
         if (msg.difficultyId && DIFFICULTIES[msg.difficultyId]) {
           waitingDiffId = msg.difficultyId;
           waitingDiffSelect.value = waitingDiffId;
+        }
+        if (msg.gameMode && GAME_MODES[msg.gameMode]) {
+          waitingGameMode = msg.gameMode;
         }
         overlayRace.classList.remove('hidden');
         renderWaitingRoomState();
@@ -664,35 +724,75 @@ const raceSession = new RaceSession({
         updateRematchVoteUI();
       }
     } else if (msg.type === 'start') {
-      beginSyncedRace(msg.difficultyId, msg.seed, 'online');
+      const mode = msg.gameMode && GAME_MODES[msg.gameMode] ? msg.gameMode : 'classic';
+      waitingGameMode = mode;
+      beginSyncedRace(msg.difficultyId, msg.seed, 'online', {
+        gameMode: mode,
+        assignments: msg.assignments || null,
+      });
+    } else if (msg.type === 'step' && raceMode && raceType === 'online' && board && sender) {
+      if (activeGameMode === 'crossfire' && msg.toKey && board.cells.has(msg.toKey)) {
+        sender.alive = true;
+        sender.currentCellKey = msg.toKey;
+        scene3d.animateRemoteJump(sender.id, msg.fromKey, msg.toKey);
+      }
     } else if (msg.type === 'pos' && raceMode && raceType === 'online' && board && sender) {
       sender.exploredCount = msg.exploredCount ?? sender.exploredCount;
+      sender.alive = true;
+      if (msg.cellKey && board.cells.has(msg.cellKey)) {
+        const prevRemote = scene3d.remotePlayers.get(sender.id);
+        sender.currentCellKey = msg.cellKey;
+        if (activeGameMode === 'crossfire' && prevRemote && prevRemote.cellKey !== msg.cellKey) {
+          scene3d.animateRemoteJump(sender.id, msg.fromKey || prevRemote.cellKey, msg.cellKey);
+        }
+      }
       if (typeof msg.distanceToExit === 'number') {
         sender.distanceToExit = msg.distanceToExit;
       } else if (msg.cellKey) {
-        sender.distanceToExit = distanceToExit(board.cells, msg.cellKey, board.goalKey);
+        const peerGoal = sender.goalKey || board.goalKey;
+        sender.distanceToExit = distanceToExit(board.cells, msg.cellKey, peerGoal);
       }
       updateRaceHUD();
-      if (trollMenuOpen && pendingTrollId) renderTrollMenu();
+      if (activeGameMode === 'crossfire' && raceSession.role === 'host' && msg.cellKey) {
+        hostCheckAndTriggerBattle(sender.id, msg.cellKey);
+      }
     } else if (msg.type === 'bomb' && raceMode && raceType === 'online' && board && sender) {
       sender.bombsHit++;
+      sender.alive = false;
+      if (activeGameMode === 'crossfire') {
+        scene3d.triggerRemoteExplosion(sender.id, msg.cellKey || sender.currentCellKey);
+      }
       showToast(`${sender.name} hit a bomb! 6s penalty before restarting at START.`, 'safe', 2800);
     } else if (msg.type === 'respawn' && raceMode && raceType === 'online' && board && sender) {
-      sender.distanceToExit = distanceToExit(board.cells, board.startKey, board.goalKey);
-      updateRaceHUD();
-      if (trollMenuOpen && pendingTrollId) renderTrollMenu();
-    } else if (msg.type === 'troll' && raceMode && raceType === 'online' && !won && !gameOver) {
-      const troll = getTrollById(msg.trollId);
-      if (troll) {
-        const attackerName = sender
-          ? sender.name
-          : normalizeDisplayName(msg.senderName, 'An opponent');
-        applyIncomingTroll(troll, attackerName);
+      const respawnKey = msg.cellKey || sender.startKey || board.startKey;
+      const peerGoal = sender.goalKey || board.goalKey;
+      sender.alive = true;
+      sender.currentCellKey = respawnKey;
+      sender.distanceToExit = distanceToExit(board.cells, respawnKey, peerGoal);
+      if (activeGameMode === 'crossfire') {
+        scene3d.respawnRemotePlayer(sender.id, respawnKey);
       }
+      updateRaceHUD();
+    } else if (msg.type === 'battle-start' && raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+      handleBattleStart(msg);
+    } else if (msg.type === 'battle-choice' && raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+      if (raceSession.role === 'host' && fromPeerId) {
+        hostReceiveBattleChoice(msg.battleId, msg.round, fromPeerId, msg.move, msg.elapsedMs);
+      }
+    } else if (msg.type === 'battle-locked' && raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+      handleBattleLocked(msg);
+    } else if (msg.type === 'battle-tie' && raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+      handleBattleTie(msg);
+    } else if (msg.type === 'battle-result' && raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+      handleBattleResult(msg);
     } else if (msg.type === 'win' && raceMode && raceType === 'online' && !won && !gameOver) {
       if (sender) {
         sender.exploredCount = msg.roomsCleared ?? sender.exploredCount;
         sender.distanceToExit = 0;
+        if (activeGameMode === 'crossfire' && sender.goalKey) {
+          sender.currentCellKey = sender.goalKey;
+          scene3d.animateRemoteJump(sender.id, null, sender.goalKey);
+        }
       }
       updateRaceHUD();
       const winnerName = sender ? sender.name : normalizeDisplayName(msg.winnerName, 'Opponent');
@@ -749,7 +849,8 @@ function isAnyModalOpen() {
   return (
     startedModalOpen ||
     !overlayRace.classList.contains('hidden') ||
-    !overlayProfile.classList.contains('hidden')
+    !overlayProfile.classList.contains('hidden') ||
+    !overlayBattle.classList.contains('hidden')
   );
 }
 
@@ -805,30 +906,12 @@ function makeRacerPillEl({ icon, borderColor, name, distance, isYou = false }) {
   return pill;
 }
 
-function updateTrollButtonState() {
-  const showTroll = raceMode && raceType === 'online' && !won && !gameOver && onlinePeers.size > 0;
-  btnTrollToggle.classList.toggle('hidden', !showTroll);
-  if (!showTroll) {
-    closeTrollMenu();
-    return;
-  }
-
-  const remainingMs = trollCooldownUntil - performance.now();
-  if (raceLockedCountdown) {
-    btnTrollToggle.disabled = true;
-    btnTrollToggle.textContent = '😈 Troll';
-  } else if (remainingMs > 0) {
-    btnTrollToggle.disabled = true;
-    btnTrollToggle.textContent = `😈 ${Math.ceil(remainingMs / 1000)}s`;
-  } else {
-    btnTrollToggle.disabled = false;
-    btnTrollToggle.textContent = '😈 Troll';
-  }
-}
-
 function updateRaceHUD() {
   if (!raceMode) return;
   racePlayersListEl.innerHTML = '';
+
+  const showCrossfirePill = raceType === 'online' && activeGameMode === 'crossfire';
+  raceModePill.classList.toggle('hidden', !showCrossfirePill);
 
   const youPill = makeRacerPillEl({
     icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
@@ -886,273 +969,532 @@ function updateRaceHUD() {
       raceBar.classList.add('race-bar-compact');
     }
   }
-
-  updateTrollButtonState();
 }
 
-// --- Live Multiplayer Troll System (auto-targets in 2P, lets you pick target in 3+P!) ---
+// --- Crossfire Duel — Head-to-Head Hex Clash Battle System ---
 
-function closeTrollMenu() {
-  trollMenuOpen = false;
-  pendingTrollId = null;
-  trollMenuEl.classList.add('hidden');
+function getCombatantProfile(playerId) {
+  if (playerId === raceSession.localClientId) {
+    return {
+      id: playerId,
+      name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+      icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
+      color: playerProfile.jacketColor || '#0ea5e9',
+    };
+  }
+  const peer = onlinePeers.get(playerId);
+  if (peer) {
+    return {
+      id: playerId,
+      name: normalizeDisplayName(peer.name, 'Player'),
+      icon: normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
+      color: peer.jacketColor || '#f43f5e',
+    };
+  }
+  return {
+    id: playerId,
+    name: 'Opponent',
+    icon: DEFAULT_PROFILE_ICON,
+    color: '#f43f5e',
+  };
 }
 
-function positionTrollMenuBelowRaceBar() {
-  const rect = raceBar.getBoundingClientRect();
-  const topPx = Math.max(72, Math.round(rect.bottom + 10));
-  trollMenuEl.style.top = `${topPx}px`;
+function clearBattleState() {
+  if (myActiveBattle?.timerInterval) {
+    clearInterval(myActiveBattle.timerInterval);
+  }
+  myActiveBattle = null;
+  if (battleCloseTimer) {
+    clearTimeout(battleCloseTimer);
+    battleCloseTimer = null;
+  }
+  if (battleRespawnTimer) {
+    clearTimeout(battleRespawnTimer);
+    battleRespawnTimer = null;
+  }
+  for (const b of hostActiveBattles.values()) {
+    if (b.roundTimer) clearTimeout(b.roundTimer);
+    if (b.tieTimer) clearTimeout(b.tieTimer);
+  }
+  hostActiveBattles.clear();
+  for (const peer of onlinePeers.values()) {
+    peer.inBattleId = null;
+  }
+  overlayBattle.classList.add('hidden');
 }
 
-function openTrollMenu() {
-  if (!raceMode || raceType !== 'online' || won || gameOver || raceLockedCountdown) return;
-  if (performance.now() < trollCooldownUntil) return;
-  trollMenuOpen = true;
-  pendingTrollId = null;
-  renderTrollMenu();
-  positionTrollMenuBelowRaceBar();
-  trollMenuEl.classList.remove('hidden');
+function getHostPlayerRecord(playerId) {
+  if (playerId === raceSession.localClientId) {
+    return {
+      id: playerId,
+      cellKey: currentRoomKey,
+      alive: !respawning,
+      inBattleId: myActiveBattle && !myActiveBattle.resolved ? myActiveBattle.battleId : null,
+      immunityUntil: myBattleImmunityUntil,
+      assignment: crossfireAssignments?.[playerId] || null,
+    };
+  }
+  const peer = onlinePeers.get(playerId);
+  if (!peer) return null;
+  return {
+    id: playerId,
+    cellKey: peer.currentCellKey,
+    alive: peer.alive,
+    inBattleId: peer.inBattleId,
+    immunityUntil: peer.battleImmunityUntil || 0,
+    assignment: crossfireAssignments?.[playerId] || null,
+  };
 }
 
-function sendTrollToPeer(troll, targetPeer) {
-  if (!troll || !targetPeer || !raceMode || raceType !== 'online') return;
-  raceSession.send(
-    {
-      type: 'troll',
-      trollId: troll.id,
-      senderName: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
-      senderIcon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
-    },
-    targetPeer.id
-  );
+function hostCheckAndTriggerBattle(moverId, cellKey) {
+  if (
+    !raceMode ||
+    raceType !== 'online' ||
+    activeGameMode !== 'crossfire' ||
+    raceSession.role !== 'host' ||
+    won ||
+    gameOver ||
+    raceLockedCountdown ||
+    !cellKey
+  ) {
+    return;
+  }
 
-  trollCooldownUntil = performance.now() + TROLL_COOLDOWN_MS;
-  if (trollCooldownTickTimer) clearInterval(trollCooldownTickTimer);
-  trollCooldownTickTimer = setInterval(() => {
-    updateTrollButtonState();
-    if (performance.now() >= trollCooldownUntil) {
-      clearInterval(trollCooldownTickTimer);
-      trollCooldownTickTimer = null;
-      updateTrollButtonState();
+  const now = performance.now();
+  const mover = getHostPlayerRecord(moverId);
+  if (!mover || !mover.alive || mover.inBattleId || now < mover.immunityUntil) return;
+
+  const allIds = [raceSession.localClientId, ...onlinePeers.keys()];
+  for (const otherId of allIds) {
+    if (otherId === moverId) continue;
+    const other = getHostPlayerRecord(otherId);
+    if (!other || !other.alive || other.inBattleId || now < other.immunityUntil) continue;
+    if (other.cellKey !== cellKey) continue;
+
+    // Battles NEVER initiate on either player's Start or Exit tile!
+    if (isBattleSafeTile(cellKey, mover.assignment, other.assignment)) continue;
+
+    const battleId = `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const battle = {
+      battleId,
+      cellKey,
+      playerA: moverId,
+      playerB: otherId,
+      round: 1,
+      moves: {},
+      roundTimer: null,
+      tieTimer: null,
+      resolved: false,
+    };
+    hostActiveBattles.set(battleId, battle);
+
+    const peerA = onlinePeers.get(moverId);
+    const peerB = onlinePeers.get(otherId);
+    if (peerA) peerA.inBattleId = battleId;
+    if (peerB) peerB.inBattleId = battleId;
+
+    const startMsg = {
+      type: 'battle-start',
+      battleId,
+      cellKey,
+      playerA: moverId,
+      playerB: otherId,
+      round: 1,
+      durationMs: BATTLE_ROUND_MS,
+    };
+    raceSession.send(startMsg);
+    handleBattleStart(startMsg);
+
+    battle.roundTimer = setTimeout(() => {
+      hostResolveBattleRound(battleId);
+    }, BATTLE_ROUND_MS + 450);
+    return;
+  }
+}
+
+function hostReceiveBattleChoice(battleId, round, playerId, move, elapsedMs) {
+  const battle = hostActiveBattles.get(battleId);
+  if (!battle || battle.resolved || battle.round !== round) return;
+  if (playerId !== battle.playerA && playerId !== battle.playerB) return;
+  if (battle.moves[playerId]) return;
+
+  battle.moves[playerId] = {
+    move,
+    elapsedMs: Number.isFinite(Number(elapsedMs)) ? Number(elapsedMs) : BATTLE_ROUND_MS,
+  };
+
+  const lockMsg = { type: 'battle-locked', battleId, round, playerId };
+  raceSession.send(lockMsg);
+  handleBattleLocked(lockMsg);
+
+  if (battle.moves[battle.playerA] && battle.moves[battle.playerB]) {
+    if (battle.roundTimer) {
+      clearTimeout(battle.roundTimer);
+      battle.roundTimer = null;
     }
-  }, 250);
-
-  closeTrollMenu();
-  updateTrollButtonState();
-  sfx.playTrollSent();
-  showToast(`😈 Sent ${troll.icon} ${troll.name} to ${targetPeer.name}!`, 'safe', 2800);
-}
-
-function handleTrollOptionClick(trollId) {
-  const troll = getTrollById(trollId);
-  if (!troll) return;
-  const resolution = resolveTrollTarget(getPeerList());
-  if (resolution.mode === 'none') {
-    closeTrollMenu();
-    return;
-  }
-  if (resolution.mode === 'direct') {
-    // Only 2 players total -> immediately troll the other player!
-    sendTrollToPeer(troll, resolution.target);
-    return;
-  }
-  // 3+ players total -> let the player choose which opponent gets trolled!
-  pendingTrollId = troll.id;
-  renderTrollMenu();
-}
-
-function renderTrollMenu() {
-  if (!trollMenuOpen) return;
-  const peers = getPeerList();
-  if (peers.length === 0) {
-    closeTrollMenu();
-    return;
-  }
-
-  if (!pendingTrollId) {
-    trollMenuTitleEl.textContent =
-      peers.length === 1 ? `😈 TROLL ${peers[0].name.toUpperCase()}` : '😈 PICK A TROLL';
-    trollOptionsGridEl.classList.remove('hidden');
-    trollTargetViewEl.classList.add('hidden');
-
-    trollOptionsGridEl.innerHTML = '';
-    for (const troll of TROLL_OPTIONS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'troll-option-btn';
-      btn.dataset.trollId = troll.id;
-
-      const top = document.createElement('div');
-      top.className = 'troll-option-top';
-      top.textContent = `${troll.icon} ${troll.name}`;
-
-      const desc = document.createElement('div');
-      desc.className = 'troll-option-desc';
-      desc.textContent = troll.desc;
-
-      btn.append(top, desc);
-      btn.addEventListener('click', () => handleTrollOptionClick(troll.id));
-      trollOptionsGridEl.appendChild(btn);
-    }
-    return;
-  }
-
-  // Multi-opponent target picker (3+ players!)
-  const selectedTroll = getTrollById(pendingTrollId);
-  if (!selectedTroll) {
-    pendingTrollId = null;
-    renderTrollMenu();
-    return;
-  }
-  trollMenuTitleEl.textContent = `${selectedTroll.icon} ${selectedTroll.name.toUpperCase()}`;
-  trollOptionsGridEl.classList.add('hidden');
-  trollTargetViewEl.classList.remove('hidden');
-  trollTargetSubtitleEl.textContent = `Select which player gets hit by ${selectedTroll.name}:`;
-
-  // Sort opponents closest to EXIT first so you can quickly spot who is about to win!
-  const sortedPeers = [...peers].sort((a, b) => (a.distanceToExit ?? 99) - (b.distanceToExit ?? 99));
-  trollTargetListEl.innerHTML = '';
-  for (const peer of sortedPeers) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'troll-target-btn';
-    btn.dataset.targetPeerId = peer.id;
-
-    const left = document.createElement('span');
-    left.className = 'troll-target-left';
-
-    const badge = document.createElement('span');
-    badge.className = 'profile-avatar-badge';
-    setAvatarBadge(badge, peer.icon, peer.jacketColor, true);
-
-    const nameSpan = document.createElement('span');
-    nameSpan.textContent = peer.name;
-    left.append(badge, nameSpan);
-
-    const distSpan = document.createElement('span');
-    distSpan.className = 'troll-target-rooms';
-    distSpan.textContent = formatDistanceToExit(peer.distanceToExit);
-
-    btn.append(left, distSpan);
-    btn.addEventListener('click', () => sendTrollToPeer(selectedTroll, peer));
-    trollTargetListEl.appendChild(btn);
+    hostResolveBattleRound(battleId);
   }
 }
 
-function showTrollAlertBanner(text, durationMs) {
-  const rect = raceBar.getBoundingClientRect();
-  trollAlertBannerEl.style.top = `${Math.max(74, Math.round(rect.bottom + 10))}px`;
-  trollAlertBannerEl.textContent = text;
-  trollAlertBannerEl.classList.remove('hidden');
-  if (trollAlertTimer) clearTimeout(trollAlertTimer);
-  trollAlertTimer = setTimeout(() => {
-    trollAlertBannerEl.classList.add('hidden');
-    trollAlertTimer = null;
-  }, durationMs);
-}
+function hostResolveBattleRound(battleId) {
+  const battle = hostActiveBattles.get(battleId);
+  if (!battle || battle.resolved) return;
+  if (battle.roundTimer) {
+    clearTimeout(battle.roundTimer);
+    battle.roundTimer = null;
+  }
 
-function spawnTrollPopups(durationMs) {
-  trollPopupsLayerEl.innerHTML = '';
-  trollPopupsLayerEl.classList.remove('hidden');
-
-  const slots = [
-    { left: '16%', top: '24%' },
-    { left: '58%', top: '20%' },
-    { left: '24%', top: '58%' },
-    { left: '62%', top: '54%' },
-    { left: '40%', top: '38%' },
-  ];
-
-  TROLL_POPUP_MESSAGES.forEach((item, idx) => {
-    const card = document.createElement('div');
-    card.className = 'troll-fake-popup';
-    const slot = slots[idx % slots.length];
-    card.style.left = slot.left;
-    card.style.top = slot.top;
-
-    const head = document.createElement('div');
-    head.className = 'troll-popup-head';
-    const title = document.createElement('span');
-    title.textContent = item.title;
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'troll-popup-close';
-    closeBtn.textContent = '✕';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      card.remove();
-      if (trollPopupsLayerEl.children.length === 0) {
-        trollPopupsLayerEl.classList.add('hidden');
-      }
-    });
-    head.append(title, closeBtn);
-
-    const body = document.createElement('div');
-    body.className = 'troll-popup-body';
-    body.textContent = item.body;
-
-    card.append(head, body);
-    trollPopupsLayerEl.appendChild(card);
+  const pickA = battle.moves[battle.playerA];
+  const pickB = battle.moves[battle.playerB];
+  const res = resolveBattleRound({
+    playerA: battle.playerA,
+    playerB: battle.playerB,
+    moveA: pickA?.move || null,
+    moveB: pickB?.move || null,
+    elapsedA: pickA?.elapsedMs ?? Infinity,
+    elapsedB: pickB?.elapsedMs ?? Infinity,
+    round: battle.round,
+    tieBreakSeed: Date.now() + battle.round * 31,
   });
 
-  if (trollPopupsTimer) clearTimeout(trollPopupsTimer);
-  trollPopupsTimer = setTimeout(() => {
-    trollPopupsLayerEl.innerHTML = '';
-    trollPopupsLayerEl.classList.add('hidden');
-    trollPopupsTimer = null;
-  }, durationMs);
+  if (res.status === 'tie') {
+    battle.round = res.nextRound;
+    battle.moves = {};
+    const tieMsg = {
+      type: 'battle-tie',
+      battleId,
+      round: res.nextRound - 1,
+      nextRound: res.nextRound,
+      moveA: res.moveA,
+      moveB: res.moveB,
+      durationMs: BATTLE_SUDDEN_DEATH_MS,
+    };
+    raceSession.send(tieMsg);
+    handleBattleTie(tieMsg);
+
+    battle.tieTimer = setTimeout(() => {
+      battle.tieTimer = null;
+      if (battle.resolved || !hostActiveBattles.has(battleId)) return;
+      battle.roundTimer = setTimeout(() => {
+        hostResolveBattleRound(battleId);
+      }, BATTLE_SUDDEN_DEATH_MS + 450);
+    }, 1350);
+    return;
+  }
+
+  hostFinalizeBattle(battle, res.winnerId, res.loserId, res.moveA, res.moveB, res.reason);
 }
 
-function applyIncomingTroll(troll, attackerName) {
-  const durMs = Math.round(troll.durationSec * 1000);
-  sfx.playTrollIncoming();
-  showTrollAlertBanner(
-    `😈 ${attackerName} hit you with ${troll.icon} ${troll.name} (${troll.durationSec}s)!`,
-    durMs
-  );
-
-  if (troll.id === 'spin' || troll.id === 'flip' || troll.id === 'disco') {
-    scene3d.triggerTrollEffect(troll.id, troll.durationSec);
-  } else if (troll.id === 'fog') {
-    scene3d.triggerTrollEffect('fog', troll.durationSec);
-    trollFogOverlayEl.classList.remove('hidden');
-    if (trollFogTimer) clearTimeout(trollFogTimer);
-    trollFogTimer = setTimeout(() => {
-      trollFogOverlayEl.classList.add('hidden');
-      trollFogTimer = null;
-    }, durMs);
-  } else if (troll.id === 'popups') {
-    spawnTrollPopups(durMs);
-  } else if (troll.id === 'slowmo') {
-    slowMoUntil = Math.max(slowMoUntil, performance.now() + durMs);
+function hostHandleBattleForfeit(leavingPeerId) {
+  for (const battle of [...hostActiveBattles.values()]) {
+    if (battle.resolved) continue;
+    if (battle.playerA === leavingPeerId || battle.playerB === leavingPeerId) {
+      const winnerId = battle.playerA === leavingPeerId ? battle.playerB : battle.playerA;
+      hostFinalizeBattle(battle, winnerId, leavingPeerId, null, null, 'forfeit');
+    }
   }
 }
 
-function clearAllTrolls() {
-  closeTrollMenu();
-  slowMoUntil = 0;
-  trollCooldownUntil = 0;
-  if (trollCooldownTickTimer) {
-    clearInterval(trollCooldownTickTimer);
-    trollCooldownTickTimer = null;
+function hostFinalizeBattle(battle, winnerId, loserId, moveA, moveB, reason) {
+  if (!battle || battle.resolved) return;
+  battle.resolved = true;
+  if (battle.roundTimer) clearTimeout(battle.roundTimer);
+  if (battle.tieTimer) clearTimeout(battle.tieTimer);
+  hostActiveBattles.delete(battle.battleId);
+
+  const now = performance.now();
+  const peerA = onlinePeers.get(battle.playerA);
+  const peerB = onlinePeers.get(battle.playerB);
+  if (peerA) peerA.inBattleId = null;
+  if (peerB) peerB.inBattleId = null;
+
+  if (winnerId === raceSession.localClientId) {
+    myBattleImmunityUntil = now + BATTLE_IMMUNITY_MS;
+  } else {
+    const winPeer = onlinePeers.get(winnerId);
+    if (winPeer) winPeer.battleImmunityUntil = now + BATTLE_IMMUNITY_MS;
   }
-  if (trollAlertTimer) {
-    clearTimeout(trollAlertTimer);
-    trollAlertTimer = null;
+
+  const losePeer = onlinePeers.get(loserId);
+  if (losePeer) losePeer.alive = false;
+
+  const resultMsg = {
+    type: 'battle-result',
+    battleId: battle.battleId,
+    cellKey: battle.cellKey,
+    playerA: battle.playerA,
+    playerB: battle.playerB,
+    winnerId,
+    loserId,
+    moveA,
+    moveB,
+    reason,
+  };
+  raceSession.send(resultMsg);
+  handleBattleResult(resultMsg);
+}
+
+function updateBattleTimerBar() {
+  if (!myActiveBattle || myActiveBattle.resolved || myActiveBattle.pausedForTie) return;
+  const elapsed = performance.now() - myActiveBattle.roundStartMs;
+  const remMs = Math.max(0, myActiveBattle.roundDurationMs - elapsed);
+  const pct = Math.max(0, Math.min(100, (remMs / myActiveBattle.roundDurationMs) * 100));
+  battleTimerFill.style.width = `${pct}%`;
+  battleTimerText.textContent = `${(remMs / 1000).toFixed(1)}s`;
+}
+
+function setBattleMoveButtonsEnabled(enabled, selectedMove = null) {
+  battleMoveBtns.forEach((btn) => {
+    btn.disabled = !enabled;
+    btn.classList.toggle('selected', selectedMove !== null && btn.dataset.battleMove === selectedMove);
+  });
+}
+
+function startLocalBattleRoundUI(round, durationMs) {
+  if (!myActiveBattle) return;
+  myActiveBattle.round = round;
+  myActiveBattle.myMove = null;
+  myActiveBattle.oppLocked = false;
+  myActiveBattle.pausedForTie = false;
+  myActiveBattle.roundStartMs = performance.now();
+  myActiveBattle.roundDurationMs = durationMs;
+
+  battleRoundPill.textContent = round === 1 ? 'ROUND 1' : 'SUDDEN DEATH';
+  battleYouPick.textContent = 'Choosing...';
+  battleYouPick.className = 'battle-pick-chip';
+  battleOppPick.textContent = 'Choosing...';
+  battleOppPick.className = 'battle-pick-chip';
+  battleStatusBanner.className = 'battle-status-banner';
+  battleStatusBanner.textContent =
+    round === 1
+      ? 'Pick Strike, Shield, or Surge! (Keys 1, 2, 3)'
+      : 'Sudden Death! If tied again, faster pick wins!';
+  setBattleMoveButtonsEnabled(true, null);
+
+  if (myActiveBattle.timerInterval) clearInterval(myActiveBattle.timerInterval);
+  updateBattleTimerBar();
+  myActiveBattle.timerInterval = setInterval(updateBattleTimerBar, 60);
+}
+
+function handleBattleStart(msg) {
+  const myId = raceSession.localClientId;
+  const involvesMe = msg.playerA === myId || msg.playerB === myId;
+  if (!involvesMe) {
+    const pA = getCombatantProfile(msg.playerA);
+    const pB = getCombatantProfile(msg.playerB);
+    showToast(`⚔️ ${pA.name} and ${pB.name} clashed on a hex!`, 'warn', 2400);
+    return;
   }
-  if (trollFogTimer) {
-    clearTimeout(trollFogTimer);
-    trollFogTimer = null;
+
+  // Pause our local movement immediately when entering a Hex Clash
+  moveQueue = [];
+  if (battleCloseTimer) {
+    clearTimeout(battleCloseTimer);
+    battleCloseTimer = null;
   }
-  if (trollPopupsTimer) {
-    clearTimeout(trollPopupsTimer);
-    trollPopupsTimer = null;
+
+  const oppId = msg.playerA === myId ? msg.playerB : msg.playerA;
+  const youProf = getCombatantProfile(myId);
+  const oppProf = getCombatantProfile(oppId);
+
+  myActiveBattle = {
+    battleId: msg.battleId,
+    cellKey: msg.cellKey,
+    playerA: msg.playerA,
+    playerB: msg.playerB,
+    oppId,
+    round: msg.round || 1,
+    myMove: null,
+    oppLocked: false,
+    pausedForTie: false,
+    resolved: false,
+    roundStartMs: performance.now(),
+    roundDurationMs: msg.durationMs || BATTLE_ROUND_MS,
+    timerInterval: null,
+  };
+
+  battleTitleEl.textContent = `Hex Clash vs ${oppProf.name}!`;
+  battleSubtitleEl.textContent =
+    'Winner stays alive on this tile — loser explodes and restarts from START.';
+  setAvatarBadge(battleYouBadge, youProf.icon, youProf.color, true);
+  battleYouName.textContent = `${youProf.name} (You)`;
+  setAvatarBadge(battleOppBadge, oppProf.icon, oppProf.color, true);
+  battleOppName.textContent = oppProf.name;
+
+  startLocalBattleRoundUI(msg.round || 1, msg.durationMs || BATTLE_ROUND_MS);
+  overlayBattle.classList.remove('hidden');
+  sfx.playBattleStart();
+}
+
+function submitLocalBattleMove(moveId) {
+  if (!myActiveBattle || myActiveBattle.resolved || myActiveBattle.pausedForTie || myActiveBattle.myMove) {
+    return;
   }
-  trollAlertBannerEl.classList.add('hidden');
-  trollFogOverlayEl.classList.add('hidden');
-  trollPopupsLayerEl.innerHTML = '';
-  trollPopupsLayerEl.classList.add('hidden');
-  scene3d.clearTrollEffects();
+  const move = getBattleMove(moveId);
+  if (!move) return;
+
+  const elapsedMs = Math.max(1, Math.round(performance.now() - myActiveBattle.roundStartMs));
+  myActiveBattle.myMove = move.id;
+  setBattleMoveButtonsEnabled(false, move.id);
+  battleYouPick.textContent = `${move.icon} ${move.label} ✓`;
+  battleYouPick.className = 'battle-pick-chip locked';
+  battleStatusBanner.textContent = myActiveBattle.oppLocked
+    ? 'Both locked in! Resolving clash...'
+    : `Locked in ${move.icon} ${move.label} — waiting for opponent...`;
+  sfx.playBattleLock();
+
+  if (raceSession.role === 'host') {
+    hostReceiveBattleChoice(
+      myActiveBattle.battleId,
+      myActiveBattle.round,
+      raceSession.localClientId,
+      move.id,
+      elapsedMs
+    );
+  } else {
+    raceSession.send(
+      {
+        type: 'battle-choice',
+        battleId: myActiveBattle.battleId,
+        round: myActiveBattle.round,
+        move: move.id,
+        elapsedMs,
+      },
+      raceSession.hostId || null
+    );
+  }
+}
+
+function handleBattleLocked(msg) {
+  if (!myActiveBattle || myActiveBattle.battleId !== msg.battleId || myActiveBattle.round !== msg.round) {
+    return;
+  }
+  if (msg.playerId === myActiveBattle.oppId) {
+    myActiveBattle.oppLocked = true;
+    battleOppPick.textContent = 'Locked In ✓';
+    battleOppPick.className = 'battle-pick-chip locked';
+  }
+}
+
+function handleBattleTie(msg) {
+  if (!myActiveBattle || myActiveBattle.battleId !== msg.battleId) return;
+  myActiveBattle.pausedForTie = true;
+  if (myActiveBattle.timerInterval) {
+    clearInterval(myActiveBattle.timerInterval);
+    myActiveBattle.timerInterval = null;
+  }
+
+  const m = getBattleMove(msg.moveA);
+  const mText = m ? `${m.icon} ${m.label}` : 'Same Move';
+  battleYouPick.textContent = mText;
+  battleOppPick.textContent = mText;
+  battleStatusBanner.className = 'battle-status-banner tie';
+  battleStatusBanner.textContent = `⚡ CLASH! Both picked ${mText} — Sudden Death Round ${msg.nextRound}!`;
+  setBattleMoveButtonsEnabled(false, null);
+  sfx.playFlag(true);
+
+  setTimeout(() => {
+    if (!myActiveBattle || myActiveBattle.battleId !== msg.battleId || myActiveBattle.resolved) return;
+    startLocalBattleRoundUI(msg.nextRound || 2, msg.durationMs || BATTLE_SUDDEN_DEATH_MS);
+  }, 1350);
+}
+
+function handleBattleResult(msg) {
+  const myId = raceSession.localClientId;
+  const winnerProf = getCombatantProfile(msg.winnerId);
+  const loserProf = getCombatantProfile(msg.loserId);
+  const involvesMe = myActiveBattle && myActiveBattle.battleId === msg.battleId;
+
+  if (!involvesMe) {
+    if (msg.loserId !== myId) {
+      const losePeer = onlinePeers.get(msg.loserId);
+      if (losePeer) losePeer.alive = false;
+      scene3d.triggerRemoteExplosion(msg.loserId, msg.cellKey);
+    }
+    showToast(`⚔️ ${winnerProf.name} defeated ${loserProf.name} in a Hex Clash!`, 'safe', 2800);
+    return;
+  }
+
+  myActiveBattle.resolved = true;
+  if (myActiveBattle.timerInterval) {
+    clearInterval(myActiveBattle.timerInterval);
+    myActiveBattle.timerInterval = null;
+  }
+  setBattleMoveButtonsEnabled(false, myActiveBattle.myMove);
+
+  const iAmA = msg.playerA === myId;
+  const myMoveObj = getBattleMove(iAmA ? msg.moveA : msg.moveB);
+  const oppMoveObj = getBattleMove(iAmA ? msg.moveB : msg.moveA);
+  const iWon = msg.winnerId === myId;
+
+  battleYouPick.textContent = myMoveObj ? `${myMoveObj.icon} ${myMoveObj.label}` : 'Timed Out';
+  battleOppPick.textContent = oppMoveObj ? `${oppMoveObj.icon} ${oppMoveObj.label}` : 'Timed Out';
+  battleYouPick.className = `battle-pick-chip ${iWon ? 'win' : 'lose'}`;
+  battleOppPick.className = `battle-pick-chip ${iWon ? 'lose' : 'win'}`;
+
+  let detail = '';
+  if (msg.reason === 'speed') detail = ' (faster reaction!)';
+  else if (msg.reason === 'timeout') detail = ' (opponent timed out)';
+  else if (msg.reason === 'forfeit') detail = ' (opponent disconnected)';
+
+  if (iWon) {
+    myBattleImmunityUntil = performance.now() + BATTLE_IMMUNITY_MS;
+    battleStatusBanner.className = 'battle-status-banner win';
+    battleStatusBanner.textContent = `🏆 VICTORY${detail}! ${loserProf.name} is sent back to START!`;
+    sfx.playVictory();
+    const losePeer = onlinePeers.get(msg.loserId);
+    if (losePeer) losePeer.alive = false;
+    scene3d.triggerRemoteExplosion(msg.loserId, msg.cellKey);
+
+    battleCloseTimer = setTimeout(() => {
+      battleCloseTimer = null;
+      overlayBattle.classList.add('hidden');
+      myActiveBattle = null;
+      refreshHover();
+    }, 1600);
+  } else {
+    battleStatusBanner.className = 'battle-status-banner lose';
+    battleStatusBanner.textContent = `💥 DEFEATED${detail}! Returning to START...`;
+    sfx.playExplosion();
+    moveQueue = [];
+    moveSegment = null;
+    respawning = true;
+    scene3d.triggerExplosion(currentRoomKey || msg.cellKey);
+
+    battleCloseTimer = setTimeout(() => {
+      battleCloseTimer = null;
+      overlayBattle.classList.add('hidden');
+      myActiveBattle = null;
+
+      battleRespawnTimer = setTimeout(() => {
+        battleRespawnTimer = null;
+        if (!raceMode || won || gameOver || !board) return;
+        const startCell = board.cells.get(board.startKey);
+        const ws = hexToWorld(startCell.q, startCell.r);
+        currentRoomKey = board.startKey;
+        piecePos.x = ws.x;
+        piecePos.z = ws.z;
+        pieceYaw = Math.atan2(-ws.x, -ws.z);
+        respawning = false;
+        scene3d.respawnPlayer();
+        scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
+        syncAllVisuals();
+        updateRaceHUD();
+        if (raceType === 'online') {
+          raceSession.send({
+            type: 'respawn',
+            cellKey: board.startKey,
+            distanceToExit: getMyDistanceToExit(),
+          });
+        }
+        showToast('💥 Defeated in Hex Clash — back at START!', 'warn', 2400);
+        refreshHover();
+        if (autoPilotActive) {
+          scheduleAutoPilotStep(220);
+        }
+      }, 650);
+    }, 1600);
+  }
 }
 
 function clearTimers() {
@@ -1249,10 +1591,15 @@ function activateHardAiAutoPilot() {
   }
 }
 
-function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRace = false } = {}) {
+function startNewGame(
+  difficultyId = diffSelect.value,
+  forcedSeed = null,
+  { isRace = false, startKey = null, goalKey = null } = {}
+) {
   clearTimers();
+  clearBattleState();
   const seed = forcedSeed !== null ? forcedSeed : randomMazeSeed();
-  board = generateSolvableBoard(difficultyId, seed);
+  board = generateSolvableBoard(difficultyId, seed, { startKey, goalKey });
 
   if (diffSelect.value !== board.difficulty.id) {
     diffSelect.value = board.difficulty.id;
@@ -1274,33 +1621,41 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   won = false;
   detonatedKey = null;
   myBombsHit = 0;
+  myBattleImmunityUntil = 0;
   cheatProgress = 0;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
   moveSegment = null;
-  clearAllTrolls();
 
   const startCell = board.cells.get(board.startKey);
   const worldStart = hexToWorld(startCell.q, startCell.r);
   piecePos.x = worldStart.x;
   piecePos.z = worldStart.z;
-  pieceYaw = Math.PI / 2;
+  pieceYaw = Math.atan2(-worldStart.x, -worldStart.z);
   currentRoomKey = board.startKey;
 
   scene3d.buildBoard(board);
   scene3d.setCharacterAppearance('player', playerProfile);
   applyRivalAppearance();
   scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
-  // Opponents (online players & AI) stay hidden from your 3D board during races
+  // Single rival mesh stays hidden; Crossfire spawns live remotePlayers below!
   scene3d.setRivalVisible(false);
 
   revealSafeRoom(board.startKey, { silent: true });
   const startDist = distanceToExit(board.cells, board.startKey, board.goalKey);
   aiDistanceToExit = startDist;
   for (const peer of onlinePeers.values()) {
+    const peerAssign =
+      isRace && activeGameMode === 'crossfire' ? crossfireAssignments?.[peer.id] : null;
+    peer.startKey = peerAssign?.startKey || board.startKey;
+    peer.goalKey = peerAssign?.goalKey || board.goalKey;
+    peer.currentCellKey = peer.startKey;
+    peer.alive = true;
+    peer.inBattleId = null;
+    peer.battleImmunityUntil = 0;
     peer.exploredCount = visited.size;
-    peer.distanceToExit = startDist;
+    peer.distanceToExit = distanceToExit(board.cells, peer.startKey, peer.goalKey);
     peer.bombsHit = 0;
   }
 
@@ -1311,16 +1666,42 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   updateRaceHUD();
 }
 
-function beginSyncedRace(difficultyId, seed, type = 'online') {
+function launchHostOnlineMatch() {
+  if (!raceSession.connected || raceSession.role !== 'host') return;
+  const difficultyId = waitingDiffId || waitingDiffSelect.value || 'medium';
+  const gameMode = waitingGameMode === 'crossfire' ? 'crossfire' : 'classic';
+  const seed = randomMazeSeed();
+
+  let assignments = null;
+  if (gameMode === 'crossfire') {
+    const radius = (DIFFICULTIES[difficultyId] || DIFFICULTIES.medium).radius;
+    const orderedIds = [raceSession.localClientId, ...[...onlinePeers.keys()].sort()];
+    assignments = assignCrossfireCorners(orderedIds, radius, seed);
+  }
+
+  raceSession.send({ type: 'start', difficultyId, seed, gameMode, assignments });
+  beginSyncedRace(difficultyId, seed, 'online', { gameMode, assignments });
+}
+
+function beginSyncedRace(
+  difficultyId,
+  seed,
+  type = 'online',
+  { gameMode = 'classic', assignments = null } = {}
+) {
   inWaitingRoom = false;
   rematchVotes.clear();
   rematchLaunching = false;
   raceMode = true;
   raceType = type;
+  activeGameMode = type === 'online' && gameMode === 'crossfire' ? 'crossfire' : 'classic';
+  crossfireAssignments = activeGameMode === 'crossfire' ? assignments : null;
+
   startedModalOpen = false;
   overlayStart.classList.add('hidden');
   overlayRace.classList.add('hidden');
   overlayProfile.classList.add('hidden');
+  raceLauncher.classList.add('hidden');
   raceBar.classList.remove('hidden');
   diffSelect.disabled = true;
   btnNew.disabled = true;
@@ -1336,9 +1717,35 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
     };
   }
 
-  startNewGame(difficultyId, seed, { isRace: true });
+  const myAssign =
+    activeGameMode === 'crossfire' ? crossfireAssignments?.[raceSession.localClientId] : null;
+  const effectiveSeed = myAssign ? myAssign.playerSeed : seed;
+  startNewGame(difficultyId, effectiveSeed, {
+    isRace: true,
+    startKey: myAssign?.startKey || null,
+    goalKey: myAssign?.goalKey || null,
+  });
+
   if (type === 'online') {
     publishCurrentRoomToDirectory(true);
+    if (activeGameMode === 'crossfire') {
+      for (const peer of onlinePeers.values()) {
+        scene3d.upsertRemotePlayer(peer.id, {
+          name: peer.name,
+          icon: peer.icon,
+          jacketColor: peer.jacketColor,
+          skinColor: peer.skinColor,
+          hairColor: peer.hairColor,
+          cellKey: peer.currentCellKey || peer.startKey,
+          visible: true,
+        });
+      }
+      showToast(
+        '⚔️ Crossfire Duel! Unique mazes — land on an opponent to trigger a Hex Clash!',
+        'safe',
+        3600
+      );
+    }
   }
 
   if (type === 'ai') {
@@ -1350,7 +1757,6 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
   updateRaceHUD();
 
   raceLockedCountdown = true;
-  updateTrollButtonState();
   let count = 3;
   raceCountdownEl.textContent = String(count);
   raceCountdownEl.classList.remove('hidden');
@@ -1366,7 +1772,6 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
       sfx.playVictory();
       raceLockedCountdown = false;
       startedAt = performance.now();
-      updateTrollButtonState();
       if (raceType === 'ai' && aiRival) {
         scheduleNextAiMove();
       }
@@ -1438,16 +1843,20 @@ function leaveRaceMode(sendDisconnect = true) {
     raceSession.disconnect();
   }
   clearTimers();
-  clearAllTrolls();
+  clearBattleState();
   rematchVotes.clear();
   rematchLaunching = false;
   onlinePeers.clear();
   raceMode = false;
   raceType = null;
+  activeGameMode = 'classic';
+  crossfireAssignments = null;
   aiRival = null;
   inWaitingRoom = false;
   raceBar.classList.add('hidden');
+  raceLauncher.classList.remove('hidden');
   scene3d.setRivalVisible(false);
+  scene3d.clearRemotePlayers();
   diffSelect.disabled = false;
   btnNew.disabled = false;
   resetLobbyViews();
@@ -1556,6 +1965,10 @@ function beginNextMoveStep() {
   hopParity *= -1;
   sfx.playJump();
 
+  if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+    raceSession.send({ type: 'step', fromKey: currentRoomKey, toKey: nextKey });
+  }
+
   moveSegment = {
     fromKey: currentRoomKey,
     toKey: nextKey,
@@ -1620,7 +2033,7 @@ function completeMoveStep(seg) {
           currentRoomKey = board.startKey;
           piecePos.x = ws.x;
           piecePos.z = ws.z;
-          pieceYaw = Math.PI / 2;
+          pieceYaw = Math.atan2(-ws.x, -ws.z);
           respawning = false;
           scene3d.respawnPlayer();
           scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
@@ -1682,9 +2095,17 @@ function completeMoveStep(seg) {
     raceSession.send({
       type: 'pos',
       cellKey: currentRoomKey,
+      fromKey: seg.fromKey,
       exploredCount: visited.size,
       distanceToExit: getMyDistanceToExit(),
     });
+    if (activeGameMode === 'crossfire' && raceSession.role === 'host') {
+      hostCheckAndTriggerBattle(raceSession.localClientId, currentRoomKey);
+    }
+  }
+
+  if (myActiveBattle && !myActiveBattle.resolved) {
+    return;
   }
 
   if (moveQueue.length > 0) {
@@ -1774,10 +2195,7 @@ function updateRematchVoteUI() {
           rematchLaunching = false;
           return;
         }
-        const difficultyId = waitingDiffId || board.difficulty.id;
-        const seed = randomMazeSeed();
-        raceSession.send({ type: 'start', difficultyId, seed });
-        beginSyncedRace(difficultyId, seed, 'online');
+        launchHostOnlineMatch();
       }, 450);
     }
   } else {
@@ -1789,7 +2207,7 @@ function updateRematchVoteUI() {
 function finishRace(youWon, winnerElapsedSec, winnerName = null) {
   if (won || gameOver) return;
   clearTimers();
-  clearAllTrolls();
+  clearBattleState();
   rematchVotes.clear();
   rematchLaunching = false;
   won = youWon;
@@ -1798,7 +2216,6 @@ function finishRace(youWon, winnerElapsedSec, winnerName = null) {
   if (youWon) sfx.playVictory();
   else sfx.playBlocked();
   syncAllVisuals();
-  updateTrollButtonState();
 
   const isOnline = raceType === 'online';
   const isHostOnline = isOnline && raceSession.role === 'host';
@@ -2008,6 +2425,7 @@ function transferHostTo(peerId) {
     type: 'transfer-host',
     newHostId: peerId,
     difficultyId: waitingDiffId,
+    gameMode: waitingGameMode,
   });
   renderWaitingRoomState();
   showToast(`Transferred Host to ${target.name}.`, '', 2600);
@@ -2139,16 +2557,28 @@ function renderWaitingRoomState() {
   waitingHostControls.classList.toggle('hidden', !isHost);
   waitingGuestControls.classList.toggle('hidden', isHost);
 
+  const modeInfo = GAME_MODES[waitingGameMode] || GAME_MODES.classic;
+  waitingModeBtns.forEach((b) => b.classList.toggle('active', b.dataset.gameMode === modeInfo.id));
+  if (waitingModeDescEl) {
+    waitingModeDescEl.textContent = modeInfo.desc;
+  }
+  if (guestModeLabel) {
+    guestModeLabel.textContent =
+      modeInfo.id === 'crossfire' ? '⚔️ Crossfire Duel' : '🏁 Classic Race';
+  }
+
   waitingDiffSelect.value = waitingDiffId;
   guestDiffLabel.textContent = diff.label;
 
   if (isHost) {
     btnHostStartRace.disabled = !connected;
     btnHostStartRace.textContent = connected
-      ? `Start Race (${peers.length + 1} Players)`
+      ? modeInfo.id === 'crossfire'
+        ? `Start Crossfire Duel (${peers.length + 1} Players)`
+        : `Start Race (${peers.length + 1} Players)`
       : 'Waiting for Player 2...';
   } else {
-    guestWaitingBanner.textContent = `Waiting for ${getHostDisplayName()} to start the race...`;
+    guestWaitingBanner.textContent = `Waiting for ${getHostDisplayName()} to start the match...`;
   }
 }
 
@@ -2158,8 +2588,6 @@ function openRaceLobby(initialTab = 'local') {
   overlayProfile.classList.add('hidden');
   overlayEnd.classList.add('hidden');
 
-  raceLocalDiffSelect.value = diffSelect.value;
-  raceHostDiffSelect.value = diffSelect.value;
   raceAiDiffSelect.value = diffSelect.value;
 
   if (!inWaitingRoom) {
@@ -2313,50 +2741,59 @@ btnRefreshJoinRooms.addEventListener('click', () => {
 });
 
 btnEnterLocal.addEventListener('click', () => {
-  waitingDiffId = raceLocalDiffSelect.value;
+  waitingDiffId = diffSelect.value || 'medium';
   waitingDiffSelect.value = waitingDiffId;
   const code = lobbyDirectory.pickNextFreeLocalCode();
   raceSession.hostLocalRoom(code);
 });
 
 btnHostRace.addEventListener('click', () => {
-  waitingDiffId = raceHostDiffSelect.value;
+  waitingDiffId = diffSelect.value || 'medium';
   waitingDiffSelect.value = waitingDiffId;
   raceSession.host();
+});
+
+waitingModeBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (raceSession.role !== 'host') return;
+    const nextMode = btn.dataset.gameMode === 'crossfire' ? 'crossfire' : 'classic';
+    if (waitingGameMode === nextMode) return;
+    waitingGameMode = nextMode;
+    renderWaitingRoomState();
+    publishCurrentRoomToDirectory(false);
+    if (raceSession.connected) {
+      raceSession.send({
+        type: 'lobby-config',
+        difficultyId: waitingDiffId,
+        gameMode: waitingGameMode,
+        hostId: raceSession.hostId || raceSession.localClientId,
+      });
+    }
+  });
 });
 
 waitingDiffSelect.addEventListener('change', () => {
   if (raceSession.role !== 'host') return;
   waitingDiffId = waitingDiffSelect.value;
-  raceHostDiffSelect.value = waitingDiffId;
-  raceLocalDiffSelect.value = waitingDiffId;
   publishCurrentRoomToDirectory(false);
   if (raceSession.connected) {
     raceSession.send({
       type: 'lobby-config',
       difficultyId: waitingDiffId,
+      gameMode: waitingGameMode,
       hostId: raceSession.hostId || raceSession.localClientId,
     });
   }
 });
 
-btnTrollToggle.addEventListener('click', () => {
-  if (trollMenuOpen) closeTrollMenu();
-  else openTrollMenu();
-});
-
-btnTrollClose.addEventListener('click', () => closeTrollMenu());
-btnTrollBack.addEventListener('click', () => {
-  pendingTrollId = null;
-  renderTrollMenu();
+battleMoveBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    submitLocalBattleMove(btn.dataset.battleMove);
+  });
 });
 
 btnHostStartRace.addEventListener('click', () => {
-  if (!raceSession.connected || raceSession.role !== 'host') return;
-  const difficultyId = waitingDiffSelect.value;
-  const seed = randomMazeSeed();
-  raceSession.send({ type: 'start', difficultyId, seed });
-  beginSyncedRace(difficultyId, seed, 'online');
+  launchHostOnlineMatch();
 });
 
 btnWaitingBack.addEventListener('click', () => {
@@ -2443,17 +2880,25 @@ btnRematch.addEventListener('click', () => {
 btnBackWaiting.addEventListener('click', () => {
   if (!raceSession.connected || raceSession.role !== 'host') return;
   clearTimers();
-  clearAllTrolls();
+  clearBattleState();
   raceMode = false;
+  activeGameMode = 'classic';
+  crossfireAssignments = null;
   raceBar.classList.add('hidden');
+  raceLauncher.classList.remove('hidden');
   overlayEnd.classList.add('hidden');
   scene3d.setRivalVisible(false);
+  scene3d.clearRemotePlayers();
 
   inWaitingRoom = true;
   overlayRace.classList.remove('hidden');
   renderWaitingRoomState();
   publishCurrentRoomToDirectory(false);
-  raceSession.send({ type: 'back-to-waiting', difficultyId: waitingDiffId });
+  raceSession.send({
+    type: 'back-to-waiting',
+    difficultyId: waitingDiffId,
+    gameMode: waitingGameMode,
+  });
 });
 
 btnNew.addEventListener('click', () => {
@@ -2578,6 +3023,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (!overlayBattle.classList.contains('hidden')) {
+    if (e.key === '1') submitLocalBattleMove('strike');
+    else if (e.key === '2') submitLocalBattleMove('shield');
+    else if (e.key === '3') submitLocalBattleMove('surge');
+    return;
+  }
+
   if (!overlayProfile.classList.contains('hidden')) {
     if (code === 'Escape') overlayProfile.classList.add('hidden');
     return;
@@ -2625,8 +3077,6 @@ window.addEventListener('keydown', (e) => {
     if (!raceMode) startNewGame(diffSelect.value);
   } else if (code === 'KeyK' || e.key === '?') {
     setControlsExpanded(!controlsExpanded);
-  } else if (code === 'Escape' && trollMenuOpen) {
-    closeTrollMenu();
   } else if (code === 'Escape' && controlsExpanded) {
     setControlsExpanded(false);
   } else if (e.key === '+' || e.key === '=') {
@@ -2665,9 +3115,7 @@ function animate(now) {
   let jumpProgress = 0;
   if (moveSegment && !gameOver && !won) {
     isJumping = true;
-    const isSlowMo = now < slowMoUntil;
-    const baseSpeed = moveSegment.entersUnvisited ? 2.8 : 3.9;
-    const jumpSpeed = isSlowMo ? baseSpeed * 0.36 : baseSpeed;
+    const jumpSpeed = moveSegment.entersUnvisited ? 2.8 : 3.9;
     moveSegment.progress += dt * jumpSpeed;
 
     const dx = moveSegment.toPos.x - moveSegment.fromPos.x;
@@ -2686,7 +3134,7 @@ function animate(now) {
       const t = moveSegment.progress;
       jumpProgress = t;
       const smooth = t * t * (3 - 2 * t);
-      const jumpPeak = isSlowMo ? 5.1 : 3.0;
+      const jumpPeak = 3.0;
       const jumpY = Math.sin(Math.PI * t) * jumpPeak;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;

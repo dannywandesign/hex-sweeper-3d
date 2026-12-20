@@ -178,46 +178,42 @@ export class SoundFX {
     });
   }
 
-  playTrollSent() {
+  playBattleStart() {
     const ctx = this._ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Mischievous rising giggle triad
-    [330, 440, 622].forEach((freq, i) => {
+    // Dramatic two-chord clash chime
+    [293.66, 440, 587.33].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
-      const t = now + i * 0.065;
+      osc.type = 'sawtooth';
+      const t = now + i * 0.055;
       osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.09);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.09, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      gain.gain.linearRampToValueAtTime(0.085, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(gain).connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.15);
+      osc.stop(t + 0.26);
     });
   }
 
-  playTrollIncoming() {
+  playBattleLock() {
     const ctx = this._ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Playful cartoon boing + mischievous horn slide
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sawtooth';
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(195, now + 0.18);
-    osc.frequency.exponentialRampToValueAtTime(410, now + 0.34);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.54);
+    osc.frequency.exponentialRampToValueAtTime(780, now + 0.09);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.09, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.58);
+    osc.stop(now + 0.14);
   }
 }

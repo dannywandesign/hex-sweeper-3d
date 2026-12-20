@@ -23,12 +23,13 @@ import {
 } from '../src/solver.js';
 import { AiRival } from '../src/aiRival.js';
 import {
-  TROLL_OPTIONS,
-  TROLL_COOLDOWN_MS,
-  resolveTrollTarget,
-  getTrollById,
+  GAME_MODES,
+  MAX_CROSSFIRE_PLAYERS,
+  assignCrossfireCorners,
+  isBattleSafeTile,
+  resolveBattleRound,
   checkRematchConsensus,
-} from '../src/trolls.js';
+} from '../src/gameModes.js';
 
 test('hex grid size and round-trip world coordinates', () => {
   const expectedCounts = { 3: 37, 4: 61, 5: 91, 6: 127, 7: 169 };
@@ -234,29 +235,103 @@ test('generated mazes ALWAYS require opening at least one sealed ? room to reach
   }
 });
 
-test('multiplayer troll targeting auto-targets in 2-player rooms and opens target picker for 3+ players', () => {
-  assert.equal(TROLL_COOLDOWN_MS, 15000, 'troll button cooldown should be 15 seconds');
-  assert.ok(TROLL_OPTIONS.length >= 6, 'should offer multiple troll options');
-  for (const t of TROLL_OPTIONS) {
-    assert.equal(getTrollById(t.id), t);
-    assert.ok(t.durationSec >= 4 && t.durationSec <= 10, 'troll effects must be temporary');
+test('Crossfire Duel assigns opposite hexagon corners up to 6 players with unique solvable mazes', () => {
+  assert.equal(MAX_CROSSFIRE_PLAYERS, 6);
+  assert.ok(GAME_MODES.classic && GAME_MODES.crossfire);
+
+  // 2 players: strictly opposite corners (P1 Start == P2 Exit, P2 Start == P1 Exit)
+  const two = assignCrossfireCorners(['p1', 'p2'], 4, 12345);
+  assert.equal(two.p1.startKey, '-4,0');
+  assert.equal(two.p1.goalKey, '4,0');
+  assert.equal(two.p2.startKey, '4,0');
+  assert.equal(two.p2.goalKey, '-4,0');
+  assert.notEqual(two.p1.playerSeed, two.p2.playerSeed);
+
+  // 3 players: P1 & P2 opposite, P3 placed on another corner going to its opposite
+  const three = assignCrossfireCorners(['p1', 'p2', 'p3'], 4, 12345);
+  assert.equal(three.p1.startKey, three.p2.goalKey);
+  assert.equal(three.p3.startKey, '0,-4');
+  assert.equal(three.p3.goalKey, '0,4');
+
+  // 4 players: P1 <-> P2 opposite AND P3 <-> P4 opposite
+  const four = assignCrossfireCorners(['p1', 'p2', 'p3', 'p4'], 4, 12345);
+  assert.equal(four.p3.startKey, four.p4.goalKey);
+  assert.equal(four.p4.startKey, four.p3.goalKey);
+
+  // 6 players max (7th truncated): all 6 corners distinct and every player gets a solvable board!
+  const six = assignCrossfireCorners(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'], 3, 77777);
+  assert.equal(Object.keys(six).length, 6);
+  const starts = new Set(Object.values(six).map((a) => a.startKey));
+  assert.equal(starts.size, 6, 'all 6 players must start on distinct corners');
+
+  const boardP1 = generateSolvableBoard('small', six.p1.playerSeed, {
+    startKey: six.p1.startKey,
+    goalKey: six.p1.goalKey,
+  });
+  const boardP2 = generateSolvableBoard('small', six.p2.playerSeed, {
+    startKey: six.p2.startKey,
+    goalKey: six.p2.goalKey,
+  });
+  const boardP3 = generateSolvableBoard('small', six.p3.playerSeed, {
+    startKey: six.p3.startKey,
+    goalKey: six.p3.goalKey,
+  });
+  for (const b of [boardP1, boardP2, boardP3]) {
+    const solved = solveLogically(b.cells, b.clues, b.startKey, b.goalKey);
+    assert.equal(solved.reachedGoal, true, `Crossfire board ${b.startKey}->${b.goalKey} must be solvable`);
+    assert.equal(requiresOpeningUnknown(b.cells, b.clues, b.mines, b.startKey, b.goalKey), true);
   }
+  assert.notDeepEqual(
+    [...boardP1.mines].sort(),
+    [...boardP2.mines].sort(),
+    'each Crossfire player should receive a distinct maze layout'
+  );
+});
 
-  // 0 opponents
-  const noneRes = resolveTrollTarget([]);
-  assert.equal(noneRes.mode, 'none');
+test('Crossfire Hex Clash battles never trigger on Start/Exit and always yield a winner and loser', () => {
+  const two = assignCrossfireCorners(['p1', 'p2'], 4, 999);
+  // Start and Exit corners are battle-safe
+  assert.equal(isBattleSafeTile(two.p1.startKey, two.p1, two.p2), true);
+  assert.equal(isBattleSafeTile(two.p1.goalKey, two.p1, two.p2), true);
+  // Interior tile triggers battle
+  assert.equal(isBattleSafeTile('0,0', two.p1, two.p2), false);
 
-  // 2-player room (1 opponent) -> direct send!
-  const p2 = { id: 'p_two', name: 'Alex', icon: '🔥' };
-  const directRes = resolveTrollTarget([p2]);
-  assert.equal(directRes.mode, 'direct');
-  assert.equal(directRes.target.id, 'p_two');
+  // Triangle rules: strike > surge > shield > strike
+  const r1 = resolveBattleRound({ playerA: 'p1', playerB: 'p2', moveA: 'strike', moveB: 'surge', round: 1 });
+  assert.equal(r1.status, 'resolved');
+  assert.equal(r1.winnerId, 'p1');
+  assert.equal(r1.loserId, 'p2');
 
-  // 3+ player room (2+ opponents) -> let sender pick who gets trolled!
-  const p3 = { id: 'p_three', name: 'Sam', icon: '🚀' };
-  const pickRes = resolveTrollTarget([p2, p3]);
-  assert.equal(pickRes.mode, 'pick');
-  assert.equal(pickRes.targets.length, 2);
+  const r2 = resolveBattleRound({ playerA: 'p1', playerB: 'p2', moveA: 'strike', moveB: 'shield', round: 1 });
+  assert.equal(r2.status, 'resolved');
+  assert.equal(r2.winnerId, 'p2');
+  assert.equal(r2.loserId, 'p1');
+
+  // Round 1 tie goes to Sudden Death Round 2
+  const tie1 = resolveBattleRound({ playerA: 'p1', playerB: 'p2', moveA: 'shield', moveB: 'shield', round: 1 });
+  assert.equal(tie1.status, 'tie');
+  assert.equal(tie1.nextRound, 2);
+
+  // Round 2 tie resolves by faster reaction time (guaranteed winner & loser!)
+  const tie2 = resolveBattleRound({
+    playerA: 'p1',
+    playerB: 'p2',
+    moveA: 'shield',
+    moveB: 'shield',
+    elapsedA: 1200,
+    elapsedB: 950,
+    round: 2,
+  });
+  assert.equal(tie2.status, 'resolved');
+  assert.equal(tie2.winnerId, 'p2');
+  assert.equal(tie2.loserId, 'p1');
+  assert.equal(tie2.reason, 'speed');
+
+  // Timeout gives victory to the player who picked
+  const to = resolveBattleRound({ playerA: 'p1', playerB: 'p2', moveA: 'surge', moveB: null, round: 1 });
+  assert.equal(to.status, 'resolved');
+  assert.equal(to.winnerId, 'p1');
+  assert.equal(to.loserId, 'p2');
 });
 
 test('distanceToExit accurately measures remaining hex steps to EXIT', () => {

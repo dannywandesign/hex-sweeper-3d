@@ -611,6 +611,51 @@ function makeLidTexture(mode, boardStyle = BACKGROUND_THEMES.default.board) {
   return tex;
 }
 
+function makeNameTagTexture(label, accentColor = '#f43f5e') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const text = String(label || 'Player').slice(0, 18);
+  const padX = 18;
+  ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
+  const metrics = ctx.measureText(text);
+  const boxW = Math.min(244, Math.max(96, Math.ceil(metrics.width) + padX * 2));
+  const boxH = 50;
+  const x = (canvas.width - boxW) / 2;
+  const y = (canvas.height - boxH) / 2;
+  const r = 24;
+
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + boxW - r, y);
+  ctx.quadraticCurveTo(x + boxW, y, x + boxW, y + r);
+  ctx.lineTo(x + boxW, y + boxH - r);
+  ctx.quadraticCurveTo(x + boxW, y + boxH, x + boxW - r, y + boxH);
+  ctx.lineTo(x + r, y + boxH);
+  ctx.quadraticCurveTo(x, y + boxH, x, y + boxH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = 'rgba(8, 13, 26, 0.9)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = accentColor || '#f43f5e';
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1, boxW - 22);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function vertexKey(x, z) {
   return `${Math.round(x * 100)},${Math.round(z * 100)}`;
 }
@@ -660,19 +705,6 @@ export class HoneycombScene {
 
     this.fxLight = new THREE.PointLight('#ef4444', 0, 28, 1.2);
     this.scene.add(this.fxLight);
-
-    this.discoLight = new THREE.PointLight('#ff00ff', 0, 180, 1.0);
-    this.discoLight.position.set(0, 26, 0);
-    this.scene.add(this.discoLight);
-
-    // Temporary, non-game-breaking multiplayer troll visual effects
-    this.trollEffects = {
-      spinRemaining: 0,
-      flipRemaining: 0,
-      flipRoll: 0,
-      fogRemaining: 0,
-      discoRemaining: 0,
-    };
 
     // Lazily cached per-theme board texture packs (floor badges + vault lids match active theme!)
     this.themeTexturePacks = new Map();
@@ -747,6 +779,9 @@ export class HoneycombScene {
     this.rivalPos = new THREE.Vector3(0, 0, 0);
     this.rivalJumpHeight = 0;
     this.rivalYaw = Math.PI / 2;
+
+    // Live visible multiplayer remote player pieces (used in Crossfire Duel mode, up to 5 opponents!)
+    this.remotePlayers = new Map();
 
     this.raycaster = new THREE.Raycaster();
     this._ndc = new THREE.Vector2();
@@ -1678,18 +1713,6 @@ export class HoneycombScene {
     rightEye.position.set(0.12, 2.19, 0.33);
     bodyGroup.add(leftEye, rightEye);
 
-    // Subtle crisp white overhead marker diamond (small, neutral, makes player instantly spot-able from bird's-eye!)
-    const markerGeo = new THREE.OctahedronGeometry(0.22, 0);
-    const markerMat = new THREE.MeshBasicMaterial({
-      color: '#f8fafc',
-      transparent: true,
-      opacity: 0.9,
-    });
-    const overheadMarker = new THREE.Mesh(markerGeo, markerMat);
-    overheadMarker.scale.set(0.85, 1.2, 0.85);
-    overheadMarker.position.set(0, 3.05, 0);
-    bodyGroup.add(overheadMarker);
-
     bodyGroup.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
     });
@@ -1698,7 +1721,6 @@ export class HoneycombScene {
       bodyGroup,
       halo,
       innerRim,
-      overheadMarker,
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
@@ -1754,6 +1776,253 @@ export class HoneycombScene {
     this.hoveredKey = null;
     this.hoverRing = null;
     this.fxLight.intensity = 0;
+    this.clearRemotePlayers();
+  }
+
+  _cellSurfaceY(cellKey) {
+    const room = this.rooms.get(cellKey);
+    if (!room) return 0;
+    return room.lidMesh && room.lidMesh.visible ? LID_HEIGHT + 0.02 : 0;
+  }
+
+  clearRemotePlayers() {
+    for (const entry of this.remotePlayers.values()) {
+      if (entry.group && entry.group.parent) {
+        entry.group.parent.remove(entry.group);
+      }
+      if (entry.nameTagMat?.map) {
+        entry.nameTagMat.map.dispose();
+      }
+      if (entry.nameTagMat) {
+        entry.nameTagMat.dispose();
+      }
+    }
+    this.remotePlayers.clear();
+  }
+
+  upsertRemotePlayer(
+    peerId,
+    {
+      name = 'Player',
+      icon = '',
+      jacketColor = '#f43f5e',
+      skinColor = '#f5cba7',
+      hairColor = '#1e293b',
+      cellKey = null,
+      visible = true,
+    } = {}
+  ) {
+    if (!peerId) return;
+    let entry = this.remotePlayers.get(peerId);
+    const labelText = icon ? `${icon} ${name}` : name;
+
+    if (!entry) {
+      const group = this._createCharacterPiece({ jacketColor, skinColor, hairColor });
+      const nameTex = makeNameTagTexture(labelText, jacketColor);
+      const nameTagMat = new THREE.SpriteMaterial({
+        map: nameTex,
+        transparent: true,
+        depthTest: false,
+      });
+      const nameTag = new THREE.Sprite(nameTagMat);
+      nameTag.scale.set(5.4, 1.52, 1);
+      nameTag.position.set(0, 3.65, 0);
+      nameTag.renderOrder = 6;
+      group.add(nameTag);
+
+      entry = {
+        peerId,
+        group,
+        nameTag,
+        nameTagMat,
+        labelText,
+        jacketColor,
+        cellKey: null,
+        pos: new THREE.Vector3(0, 0, 0),
+        fromPos: new THREE.Vector3(0, 0, 0),
+        toPos: new THREE.Vector3(0, 0, 0),
+        yaw: Math.PI / 2,
+        isJumping: false,
+        jumpProgress: 0,
+        jumpHeight: 0,
+        hopParity: 1,
+        alive: true,
+      };
+      this.remotePlayers.set(peerId, entry);
+      this.boardGroup.add(group);
+    } else {
+      const { matJacket, matSkin, matHair, matPackStrip, halo } = entry.group.userData;
+      if (jacketColor) {
+        matJacket.color.set(jacketColor);
+        matJacket.emissive.set(jacketColor);
+        matPackStrip.color.set(jacketColor);
+        halo.material.color.set(jacketColor);
+      }
+      if (skinColor) {
+        matSkin.color.set(skinColor);
+        matSkin.emissive.set(skinColor);
+      }
+      if (hairColor) matHair.color.set(hairColor);
+
+      if (entry.labelText !== labelText || entry.jacketColor !== jacketColor) {
+        entry.labelText = labelText;
+        entry.jacketColor = jacketColor;
+        if (entry.nameTagMat.map) entry.nameTagMat.map.dispose();
+        entry.nameTagMat.map = makeNameTagTexture(labelText, jacketColor);
+        entry.nameTagMat.needsUpdate = true;
+      }
+      if (!entry.group.parent) {
+        this.boardGroup.add(entry.group);
+      }
+    }
+
+    entry.group.visible = Boolean(visible && entry.alive);
+
+    if (cellKey && this.board?.cells.has(cellKey) && entry.cellKey === null) {
+      const cell = this.board.cells.get(cellKey);
+      const { x, z } = hexToWorld(cell.q, cell.r);
+      const y = this._cellSurfaceY(cellKey);
+      entry.cellKey = cellKey;
+      entry.pos.set(x, y, z);
+      entry.fromPos.set(x, y, z);
+      entry.toPos.set(x, y, z);
+      entry.group.position.set(x, y, z);
+      // Face toward center of honeycomb initially
+      entry.yaw = Math.atan2(-x, -z);
+      entry.group.rotation.y = entry.yaw;
+    }
+  }
+
+  removeRemotePlayer(peerId) {
+    const entry = this.remotePlayers.get(peerId);
+    if (!entry) return;
+    if (entry.group && entry.group.parent) {
+      entry.group.parent.remove(entry.group);
+    }
+    if (entry.nameTagMat?.map) entry.nameTagMat.map.dispose();
+    if (entry.nameTagMat) entry.nameTagMat.dispose();
+    this.remotePlayers.delete(peerId);
+  }
+
+  animateRemoteJump(peerId, fromKey, toKey) {
+    const entry = this.remotePlayers.get(peerId);
+    if (!entry || !this.board) return;
+    const toCell = this.board.cells.get(toKey);
+    if (!toCell) return;
+
+    const toWorld = hexToWorld(toCell.q, toCell.r);
+    const toY = this._cellSurfaceY(toKey);
+
+    let fromX = entry.pos.x;
+    let fromY = entry.pos.y;
+    let fromZ = entry.pos.z;
+    if (!entry.cellKey && fromKey && this.board.cells.has(fromKey)) {
+      const fc = this.board.cells.get(fromKey);
+      const fw = hexToWorld(fc.q, fc.r);
+      fromX = fw.x;
+      fromY = this._cellSurfaceY(fromKey);
+      fromZ = fw.z;
+    }
+
+    entry.alive = true;
+    entry.group.visible = true;
+    entry.cellKey = toKey;
+    entry.fromPos.set(fromX, fromY, fromZ);
+    entry.toPos.set(toWorld.x, toY, toWorld.z);
+
+    if (Math.hypot(toWorld.x - fromX, toWorld.z - fromZ) < 0.15) {
+      entry.pos.copy(entry.toPos);
+      entry.group.position.copy(entry.toPos);
+      entry.isJumping = false;
+      entry.jumpProgress = 0;
+      entry.jumpHeight = 0;
+      return;
+    }
+
+    entry.isJumping = true;
+    entry.jumpProgress = 0;
+    entry.jumpHeight = 0;
+    entry.hopParity *= -1;
+  }
+
+  respawnRemotePlayer(peerId, cellKey) {
+    const entry = this.remotePlayers.get(peerId);
+    if (!entry || !this.board) return;
+    const cell = this.board.cells.get(cellKey);
+    if (!cell) return;
+
+    const { x, z } = hexToWorld(cell.q, cell.r);
+    const y = this._cellSurfaceY(cellKey);
+    entry.alive = true;
+    entry.cellKey = cellKey;
+    entry.isJumping = false;
+    entry.jumpProgress = 0;
+    entry.jumpHeight = 0;
+    entry.pos.set(x, y, z);
+    entry.fromPos.set(x, y, z);
+    entry.toPos.set(x, y, z);
+    entry.yaw = Math.atan2(-x, -z);
+    entry.group.position.set(x, y, z);
+    entry.group.rotation.y = entry.yaw;
+    entry.group.visible = true;
+
+    // Subtle arrival ring pulse
+    const ringGeo = new THREE.RingGeometry(0.55, 0.92, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: entry.jacketColor || '#f43f5e',
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.set(x, y + 0.2, z);
+    this.boardGroup.add(ringMesh);
+    this.teleportRings.push({ mesh: ringMesh, life: 1.0 });
+  }
+
+  triggerRemoteExplosion(peerId, cellKey) {
+    const entry = this.remotePlayers.get(peerId);
+    const targetKey = cellKey || entry?.cellKey;
+    if (entry) {
+      entry.alive = false;
+      entry.isJumping = false;
+      entry.group.visible = false;
+    }
+    const cell = targetKey ? this.board?.cells.get(targetKey) : null;
+    if (!cell) return;
+    const { x, z } = hexToWorld(cell.q, cell.r);
+    const baseY = this._cellSurfaceY(targetKey);
+    const accent = entry?.jacketColor || '#f43f5e';
+
+    const sparkGeo = new THREE.OctahedronGeometry(0.26, 0);
+    const colors = [accent, '#ef4444', '#fbbf24', '#f8fafc'];
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(sparkGeo, mat);
+      mesh.position.set(x, baseY + 1.3, z);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 3.2 + Math.random() * 8.5;
+      const vy = 4.5 + Math.random() * 8.5;
+      this.boardGroup.add(mesh);
+      this.explosionParticles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy,
+        vz: Math.sin(a) * spd,
+        rx: (Math.random() - 0.5) * 11,
+        ry: (Math.random() - 0.5) * 11,
+        rz: 0,
+        life: 1.05,
+        decay: 0.95,
+        bounce: true,
+      });
+    }
   }
 
   buildBoard(board) {
@@ -2392,18 +2661,12 @@ export class HoneycombScene {
       bodyGroup,
       halo,
       innerRim,
-      overheadMarker,
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
       rightLegPivot,
     } = piece.userData;
     const baseHaloOpacity = 0.85;
-
-    if (overheadMarker) {
-      overheadMarker.rotation.y = elapsed * 2.2;
-      overheadMarker.position.y = 3.02 + Math.sin(elapsed * 4.2) * 0.14;
-    }
 
     if (isJumping) {
       const arc = Math.sin(jumpProgress * Math.PI);
@@ -2447,32 +2710,6 @@ export class HoneycombScene {
     }
   }
 
-  triggerTrollEffect(effectId, durationSec = 5.5) {
-    const dur = Math.max(1, Number(durationSec) || 5.5);
-    if (effectId === 'spin') {
-      this.trollEffects.spinRemaining = Math.max(this.trollEffects.spinRemaining, dur);
-    } else if (effectId === 'flip') {
-      this.trollEffects.flipRemaining = Math.max(this.trollEffects.flipRemaining, dur);
-    } else if (effectId === 'fog') {
-      this.trollEffects.fogRemaining = Math.max(this.trollEffects.fogRemaining, dur);
-    } else if (effectId === 'disco') {
-      this.trollEffects.discoRemaining = Math.max(this.trollEffects.discoRemaining, dur);
-    }
-  }
-
-  clearTrollEffects() {
-    this.trollEffects.spinRemaining = 0;
-    this.trollEffects.flipRemaining = 0;
-    this.trollEffects.flipRoll = 0;
-    this.trollEffects.fogRemaining = 0;
-    this.trollEffects.discoRemaining = 0;
-    this.discoLight.intensity = 0;
-    const theme = BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default;
-    if (this.scene.fog) {
-      this.scene.fog.density = theme.fogDensity;
-    }
-  }
-
   update(
     dt,
     elapsed,
@@ -2499,6 +2736,62 @@ export class HoneycombScene {
       rivalJumpProgress,
       rivalHopParity
     );
+
+    // Animate all live remote player pieces (Crossfire Duel mode)
+    let remoteIdx = 0;
+    for (const entry of this.remotePlayers.values()) {
+      remoteIdx++;
+      if (!entry.group.visible) continue;
+
+      if (entry.isJumping) {
+        entry.jumpProgress += dt * 3.4;
+        const dx = entry.toPos.x - entry.fromPos.x;
+        const dz = entry.toPos.z - entry.fromPos.z;
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - entry.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        entry.yaw += diff * Math.min(1, dt * 18);
+
+        if (entry.jumpProgress >= 1) {
+          entry.isJumping = false;
+          entry.jumpProgress = 0;
+          entry.jumpHeight = 0;
+          const landY = this._cellSurfaceY(entry.cellKey);
+          entry.toPos.y = landY;
+          entry.pos.copy(entry.toPos);
+          entry.group.position.copy(entry.pos);
+          entry.group.rotation.y = entry.yaw;
+        } else {
+          const t = entry.jumpProgress;
+          const smooth = t * t * (3 - 2 * t);
+          entry.jumpHeight = Math.sin(Math.PI * t) * 3.0;
+          entry.pos.x = entry.fromPos.x + dx * smooth;
+          entry.pos.y = entry.fromPos.y + (entry.toPos.y - entry.fromPos.y) * smooth;
+          entry.pos.z = entry.fromPos.z + dz * smooth;
+          entry.group.position.copy(entry.pos);
+          entry.group.rotation.y = entry.yaw;
+        }
+      } else if (entry.cellKey) {
+        // Keep standing height synced if local player just uncovered the hex a remote player is standing on!
+        const surfaceY = this._cellSurfaceY(entry.cellKey);
+        entry.pos.y += (surfaceY - entry.pos.y) * Math.min(1, dt * 14);
+        entry.group.position.y = entry.pos.y;
+      }
+
+      if (entry.nameTag) {
+        entry.nameTag.position.y = 3.65 + entry.jumpHeight;
+      }
+
+      this._animateHumanPiece(
+        entry.group,
+        entry.jumpHeight,
+        elapsed + remoteIdx * 0.9,
+        entry.isJumping,
+        entry.jumpProgress,
+        entry.hopParity
+      );
+    }
 
     // Animate active detailed background environment
     const activeBg = this.bgThemeGroups.get(this.activeThemeId);
@@ -2576,32 +2869,10 @@ export class HoneycombScene {
       }
     }
 
-    // Smooth camera interpolation + temporary non-game-breaking troll effects
+    // Smooth camera interpolation
     const damp = Math.min(1, dt * 10);
     this.camDistance += (this.camDistanceDesired - this.camDistance) * damp;
     this.camTarget.lerp(this.camTargetDesired, damp);
-
-    const te = this.trollEffects;
-    if (te.spinRemaining > 0) {
-      te.spinRemaining = Math.max(0, te.spinRemaining - dt);
-      this.camAzimuth += dt * 3.6;
-    }
-
-    if (te.flipRemaining > 0) {
-      te.flipRemaining = Math.max(0, te.flipRemaining - dt);
-    }
-    const targetFlipRoll = te.flipRemaining > 0 ? Math.PI : 0;
-    te.flipRoll += (targetFlipRoll - te.flipRoll) * Math.min(1, dt * 7);
-
-    const activeTheme = BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default;
-    if (te.fogRemaining > 0) {
-      te.fogRemaining = Math.max(0, te.fogRemaining - dt);
-      if (this.scene.fog) {
-        this.scene.fog.density = 0.0135 + Math.sin(elapsed * 5) * 0.002;
-      }
-    } else if (this.scene.fog && Math.abs(this.scene.fog.density - activeTheme.fogDensity) > 0.00005) {
-      this.scene.fog.density += (activeTheme.fogDensity - this.scene.fog.density) * Math.min(1, dt * 6);
-    }
 
     let sx = 0;
     let sy = 0;
@@ -2612,17 +2883,6 @@ export class HoneycombScene {
       sy = (Math.random() - 0.5) * amt;
     }
 
-    if (te.discoRemaining > 0) {
-      te.discoRemaining = Math.max(0, te.discoRemaining - dt);
-      this.discoLight.color.setHSL((elapsed * 1.45) % 1, 0.95, 0.56);
-      this.discoLight.position.set(Math.cos(elapsed * 4.2) * 26, 26, Math.sin(elapsed * 4.2) * 26);
-      this.discoLight.intensity = 42;
-      sx += (Math.random() - 0.5) * 1.35;
-      sy += (Math.random() - 0.5) * 1.35;
-    } else if (this.discoLight.intensity > 0) {
-      this.discoLight.intensity = 0;
-    }
-
     const horiz = this.camDistance * Math.sin(this.camPolar);
     const camX = this.camTarget.x + horiz * Math.sin(this.camAzimuth) + sx;
     const camY = this.camDistance * Math.cos(this.camPolar) + sy;
@@ -2630,9 +2890,6 @@ export class HoneycombScene {
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.camTarget.x, 0.3, this.camTarget.z);
-    if (Math.abs(te.flipRoll) > 0.001) {
-      this.camera.rotateZ(te.flipRoll);
-    }
 
     this.renderer.render(this.scene, this.camera);
   }

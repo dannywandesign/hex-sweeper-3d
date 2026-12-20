@@ -140,6 +140,7 @@ export class LobbyDirectory {
       existing.hostColor !== next.hostColor ||
       existing.difficultyId !== next.difficultyId ||
       existing.difficultyLabel !== next.difficultyLabel ||
+      existing.gameMode !== next.gameMode ||
       existing.playerCount !== next.playerCount ||
       existing.maxPlayers !== next.maxPlayers;
 
@@ -483,7 +484,7 @@ export class LobbyDirectory {
  * Free multi-player (2–6 players) peer-to-peer race transport for static hosting (GitHub Pages).
  * - Supports Local Rooms (`hostLocalRoom`) & Private/Open Rooms (`host`) visible in `LobbyDirectory`.
  * - Supports joining any discovered room by code (`join`).
- * - Supports targeted messaging `send(payload, targetPeerId)` (for multiplayer trolls!) as well
+ * - Supports targeted messaging `send(payload, targetPeerId)` (for battle messages) as well
  *   as room-wide broadcasts `send(payload)` and Host Transfer to any connected player.
  */
 export class RaceSession {

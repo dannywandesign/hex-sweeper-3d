@@ -492,14 +492,26 @@ function shuffle(arr, rng) {
  * Generates a guaranteed logically solvable hex minesweeper board from startKey to goalKey.
  * Uses randomized candidate placement + greedy fallback if needed, always verifying with solveLogically.
  */
-export function generateSolvableBoard(difficultyId = 'medium', seed = randomMazeSeed()) {
+export function generateSolvableBoard(
+  difficultyId = 'medium',
+  seed = randomMazeSeed(),
+  { startKey: customStartKey = null, goalKey: customGoalKey = null } = {}
+) {
   const config = DIFFICULTIES[difficultyId] || DIFFICULTIES.medium;
   const normalizedSeed = ((seed >>> 0) % MAX_CODE_SEED);
   const mazeId = encodeMazeId(config.id, normalizedSeed);
   const rng = createRng(normalizedSeed);
   const cells = createHexGrid(config.radius);
-  const startKey = hexKey(-config.radius, 0);
-  const goalKey = hexKey(config.radius, 0);
+  const defaultStart = hexKey(-config.radius, 0);
+  const defaultGoal = hexKey(config.radius, 0);
+  const startKey =
+    customStartKey && cells.has(customStartKey) ? customStartKey : defaultStart;
+  const goalKey =
+    customGoalKey && cells.has(customGoalKey) && customGoalKey !== startKey
+      ? customGoalKey
+      : defaultGoal === startKey
+      ? defaultStart
+      : defaultGoal;
 
   // Start and its immediate neighbors are always safe (gives a 0-clue starting foothold)
   const forbidden = new Set([startKey, goalKey, ...cells.get(startKey).neighbors]);
