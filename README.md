@@ -9,7 +9,7 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** that always requires opening at least one `?` room with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Race / VS AI** mode, it triggers a **5-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Toggleable Character Transparency:** Characters start solid (opaque) — press `T` anytime to turn transparency on or off for all characters so you can read room numbers underneath.
+- **Toggleable Character Transparency:** Characters start semi-transparent by default so you can read room numbers underneath — press `T` anytime to turn transparency on or off.
 
 ## Difficulties
 | Difficulty | Rooms | Maze ID Prefix |

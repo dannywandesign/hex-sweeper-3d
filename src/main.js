@@ -333,8 +333,8 @@ let finishedElapsedSec = 0;
 let controlsExpanded = false;
 let mazeIdExpanded = false;
 let startedModalOpen = true;
-// Starts untransparent (solid); press T to toggle ON/OFF!
-let playerTransparent = false;
+// Starts transparent by default so room numbers stay readable; press T to toggle ON/OFF!
+let playerTransparent = true;
 
 // Local player character state
 const piecePos = { x: 0, z: 0 };

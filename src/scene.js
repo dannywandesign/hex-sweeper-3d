@@ -438,10 +438,10 @@ const CLUE_COLORS = {
   0: '#22d3ee',
   1: '#38bdf8',
   2: '#34d399',
-  3: '#f87171',
+  3: '#facc15',
   4: '#a78bfa',
   5: '#fb923c',
-  6: '#f43f5e',
+  6: '#e879f9',
 };
 
 /**
@@ -781,8 +781,8 @@ export class HoneycombScene {
 
     this.hoveredKey = null;
     this.hoverRing = null;
-    // Starts solid/untransparent; user presses T to toggle transparency ON/OFF
-    this.playerTransparent = false;
+    // Starts semi-transparent by default so room numbers stay readable underneath; press T to toggle
+    this.playerTransparent = true;
     this.character = this._createCharacterPiece({
       jacketColor: '#0ea5e9',
       skinColor: '#f5cba7',
