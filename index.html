@@ -64,29 +64,6 @@
         <span class="stat-label">TIME</span>
         <span id="stat-time" class="time-val">00:00</span>
       </div>
-
-      <!-- Collapsible MAZE ID dropdown -->
-      <div class="maze-id-card">
-        <button id="btn-toggle-maze-id" class="maze-id-toggle" aria-expanded="false">
-          <span class="stat-label">MAZE ID</span>
-          <span id="maze-id-caret" class="caret-icon">▾</span>
-        </button>
-        <div id="maze-id-body" class="maze-id-body hidden">
-          <div class="maze-id-row">
-            <input
-              id="maze-id-input"
-              type="text"
-              class="maze-id-input"
-              placeholder="e.g. M-4K9Z2B"
-              aria-label="Enter Maze ID"
-              spellcheck="false"
-              autocomplete="off"
-            />
-            <button id="btn-load-id" class="btn btn-icon" title="Load this Maze ID">Go</button>
-          </div>
-          <button id="btn-copy-id" class="btn-mini btn-copy-full" title="Copy Maze ID to share &amp; compete">Copy Maze ID</button>
-        </div>
-      </div>
     </aside>
 
     <!-- Top-Center Live Race Bar (supports 2–6 players + live Multiplayer Troll menu!) -->
@@ -151,7 +128,6 @@
           <div class="drawer-col">
             <h3>Keyboard Shortcuts</h3>
             <div class="kb-row"><kbd>A</kbd><span>Flag / unflag the hovered sealed <strong class="c-cyan">?</strong> room</span></div>
-            <div class="kb-row"><kbd>T</kbd><span>Toggle character transparency (see numbers underneath)</span></div>
             <div class="kb-row"><kbd>C</kbd><span>Reset to bird's-eye overhead view</span></div>
             <div class="kb-row"><kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd><kbd>→</kbd><span>Rotate view left / right</span></div>
             <div class="kb-row"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom camera in / out</span></div>
@@ -166,8 +142,6 @@
         <span class="ctrl-item"><kbd>Left-Click</kbd> Jump / Open Room</span>
         <span class="ctrl-sep">•</span>
         <span class="ctrl-item"><kbd>Right-Click</kbd> / <kbd>A</kbd> Flag Bomb</span>
-        <span class="ctrl-sep">•</span>
-        <span class="ctrl-item"><kbd>T</kbd> Transparency</span>
         <span class="ctrl-sep">•</span>
         <span class="ctrl-item"><kbd>Drag</kbd> Tilt / Rotate</span>
         <button id="btn-toggle-controls" class="btn-controls-toggle" aria-expanded="false">
@@ -187,7 +161,7 @@
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Jump:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to jump your piece there over the walls.</li>
           <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
-          <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>A</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to lock it with a red 3D bomb flag. Press <kbd>T</kbd> anytime to toggle character transparency.</li>
+          <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>A</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to lock it with a red 3D bomb flag.</li>
         </ul>
         <div class="modal-actions">
           <button id="btn-play" class="btn btn-primary btn-lg">Play</button>
@@ -456,7 +430,6 @@
         <div class="modal-actions">
           <button id="btn-rematch" class="btn btn-race btn-lg hidden">Rematch (New Maze)</button>
           <button id="btn-back-waiting" class="btn btn-secondary hidden">Back to Waiting Room</button>
-          <button id="btn-end-copy-id" class="btn btn-secondary">Copy Maze ID</button>
           <button id="btn-retry-same" class="btn btn-secondary">Retry Same</button>
           <button id="btn-play-again" class="btn btn-primary btn-lg">New Maze</button>
           <button id="btn-inspect" class="btn btn-ghost">Inspect Board</button>

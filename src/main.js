@@ -1,5 +1,5 @@
 import { hexToWorld, shortestExploredPath, distanceToExit } from './hex.js';
-import { generateSolvableBoard, decodeMazeId, randomMazeSeed, DIFFICULTIES } from './solver.js';
+import { generateSolvableBoard, randomMazeSeed, DIFFICULTIES } from './solver.js';
 import { HoneycombScene, BACKGROUND_THEMES } from './scene.js';
 import { SoundFX } from './audio.js';
 import {
@@ -66,19 +66,12 @@ const controlsDrawer = document.getElementById('controls-drawer');
 const btnRematch = document.getElementById('btn-rematch');
 const btnBackWaiting = document.getElementById('btn-back-waiting');
 const btnRetrySame = document.getElementById('btn-retry-same');
-const btnEndCopyId = document.getElementById('btn-end-copy-id');
 const btnPlayAgain = document.getElementById('btn-play-again');
 const btnInspect = document.getElementById('btn-inspect');
 const btnInspectRetry = document.getElementById('btn-inspect-retry');
 const btnInspectNew = document.getElementById('btn-inspect-new');
 
 const statTime = document.getElementById('stat-time');
-const btnToggleMazeId = document.getElementById('btn-toggle-maze-id');
-const mazeIdCaret = document.getElementById('maze-id-caret');
-const mazeIdBody = document.getElementById('maze-id-body');
-const mazeIdInput = document.getElementById('maze-id-input');
-const btnCopyId = document.getElementById('btn-copy-id');
-const btnLoadId = document.getElementById('btn-load-id');
 const hoverStatusEl = document.getElementById('hover-status');
 const toastEl = document.getElementById('toast');
 
@@ -331,10 +324,14 @@ let detonatedKey = null;
 let startedAt = 0;
 let finishedElapsedSec = 0;
 let controlsExpanded = false;
-let mazeIdExpanded = false;
 let startedModalOpen = true;
-// Starts transparent by default so room numbers stay readable; press T to toggle ON/OFF!
-let playerTransparent = true;
+
+// Secret QWERTY cheat code -> Hard AI Auto-Pilot takes over to win the current maze
+const CHEAT_CODE = 'qwertyuiopasdfghjklzxcvbnm';
+let cheatProgress = 0;
+let autoPilotActive = false;
+let autoPilotAi = null;
+let autoPilotTimer = null;
 
 // Local player character state
 const piecePos = { x: 0, z: 0 };
@@ -1104,9 +1101,73 @@ function clearTimers() {
     clearTimeout(aiRespawnTimer);
     aiRespawnTimer = null;
   }
+  stopAutoPilot();
   respawning = false;
   raceLockedCountdown = false;
   raceCountdownEl.classList.add('hidden');
+}
+
+function stopAutoPilot() {
+  autoPilotActive = false;
+  autoPilotAi = null;
+  if (autoPilotTimer) {
+    clearTimeout(autoPilotTimer);
+    autoPilotTimer = null;
+  }
+}
+
+function scheduleAutoPilotStep(delayMs = 190) {
+  if (!autoPilotActive || !board || gameOver || won || respawning || raceLockedCountdown) return;
+  if (autoPilotTimer) clearTimeout(autoPilotTimer);
+  autoPilotTimer = setTimeout(() => {
+    autoPilotTimer = null;
+    runAutoPilotStep();
+  }, delayMs);
+}
+
+function runAutoPilotStep() {
+  if (!autoPilotActive || !board || gameOver || won || respawning || raceLockedCountdown) return;
+  if (moveSegment || moveQueue.length > 0) return;
+
+  if (!autoPilotAi || autoPilotAi.board !== board) {
+    autoPilotAi = new AiRival(board, 'hard');
+  }
+  autoPilotAi.syncFromPlayerState(visited, currentRoomKey);
+
+  const move = autoPilotAi.chooseNextMove();
+  if (!move || !move.path || move.path.length < 2) {
+    stopAutoPilot();
+    return;
+  }
+
+  // Auto-flag logically proven mines on the frontier & clear any mistaken flag on our safe target
+  for (const mineKey of autoPilotAi.flags) {
+    if (!visited.has(mineKey) && mineKey !== board.goalKey && isFrontierCell(mineKey)) {
+      flags.add(mineKey);
+    }
+  }
+  flags.delete(move.targetKey);
+  syncAllVisuals();
+
+  moveQueue = move.path.slice(1);
+  if (moveQueue.length > 0) {
+    beginNextMoveStep();
+  }
+}
+
+function activateHardAiAutoPilot() {
+  if (!board || gameOver || won || raceLockedCountdown) return;
+  if (autoPilotActive) return;
+
+  autoPilotActive = true;
+  autoPilotAi = new AiRival(board, 'hard');
+  autoPilotAi.syncFromPlayerState(visited, currentRoomKey);
+  sfx.playHint();
+  showToast('🤖 Hard AI Auto-Pilot activated! Solving maze...', 'safe', 3000);
+
+  if (!moveSegment && moveQueue.length === 0 && !respawning) {
+    runAutoPilotStep();
+  }
 }
 
 function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRace = false } = {}) {
@@ -1117,12 +1178,11 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   if (diffSelect.value !== board.difficulty.id) {
     diffSelect.value = board.difficulty.id;
   }
-  mazeIdInput.value = board.mazeId;
   if (!isRace) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('race');
-      url.searchParams.set('maze', board.mazeId);
+      url.searchParams.delete('maze');
       window.history.replaceState({}, '', url.toString());
     } catch {
       // Ignore history API restrictions
@@ -1135,6 +1195,7 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   won = false;
   detonatedKey = null;
   myBombsHit = 0;
+  cheatProgress = 0;
   startedAt = performance.now();
   finishedElapsedSec = 0;
   moveQueue = [];
@@ -1149,7 +1210,6 @@ function startNewGame(difficultyId = diffSelect.value, forcedSeed = null, { isRa
   currentRoomKey = board.startKey;
 
   scene3d.buildBoard(board);
-  scene3d.setPlayerTransparency(playerTransparent);
   scene3d.setCharacterAppearance('player', playerProfile);
   applyRivalAppearance();
   scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
@@ -1183,8 +1243,6 @@ function beginSyncedRace(difficultyId, seed, type = 'online') {
   raceBar.classList.remove('hidden');
   diffSelect.disabled = true;
   btnNew.disabled = true;
-  mazeIdInput.disabled = true;
-  btnLoadId.disabled = true;
 
   if (type === 'ai') {
     const aiColor = playerProfile.jacketColor === '#f43f5e' ? '#f59e0b' : '#f43f5e';
@@ -1309,22 +1367,7 @@ function leaveRaceMode(sendDisconnect = true) {
   scene3d.setRivalVisible(false);
   diffSelect.disabled = false;
   btnNew.disabled = false;
-  mazeIdInput.disabled = false;
-  btnLoadId.disabled = false;
   resetLobbyViews();
-}
-
-function loadMazeFromInput() {
-  if (raceMode) return;
-  const decoded = decodeMazeId(mazeIdInput.value, diffSelect.value);
-  if (!decoded) {
-    showToast('Enter a valid Maze ID (e.g. M-4K9Z2B).', 'warn', 2400);
-    if (board) mazeIdInput.value = board.mazeId;
-    return;
-  }
-  mazeIdInput.blur();
-  startNewGame(decoded.difficultyId, decoded.seed);
-  showToast(`Loaded Maze ${decoded.mazeId} (${board.difficulty.label})`, 'safe', 2400);
 }
 
 async function copyText(text, label) {
@@ -1372,7 +1415,16 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
 }
 
 function handleRoomClick(cellKey) {
-  if (!board || gameOver || won || isAnyModalOpen() || raceLockedCountdown || respawning || !cellKey) {
+  if (
+    !board ||
+    gameOver ||
+    won ||
+    isAnyModalOpen() ||
+    raceLockedCountdown ||
+    respawning ||
+    autoPilotActive ||
+    !cellKey
+  ) {
     return;
   }
   if (moveSegment && moveSegment.entersUnvisited) return;
@@ -1489,6 +1541,7 @@ function completeMoveStep(seg) {
           respawning = false;
           scene3d.respawnPlayer();
           scene3d.setCharacterTransform(piecePos.x, piecePos.z, pieceYaw, 0);
+          syncAllVisuals();
           updateRaceHUD();
           if (raceType === 'online') {
             raceSession.send({
@@ -1499,6 +1552,9 @@ function completeMoveStep(seg) {
           }
           showToast('Back at START — keep racing!', '', 1800);
           refreshHover();
+          if (autoPilotActive) {
+            scheduleAutoPilotStep(220);
+          }
         }, RACE_BOMB_PENALTY_MS);
         return;
       }
@@ -1537,6 +1593,7 @@ function completeMoveStep(seg) {
     }
   }
 
+  syncAllVisuals();
   updateRaceHUD();
   if (raceMode && raceType === 'online') {
     raceSession.send({
@@ -1551,6 +1608,9 @@ function completeMoveStep(seg) {
     beginNextMoveStep();
   } else {
     refreshHover();
+    if (autoPilotActive && !won && !gameOver && !respawning) {
+      scheduleAutoPilotStep(160);
+    }
   }
 }
 
@@ -1572,15 +1632,6 @@ function toggleFlag(cellKey) {
   refreshHover();
 }
 
-function toggleTransparency() {
-  playerTransparent = scene3d.setPlayerTransparency(!playerTransparent);
-  showToast(
-    `Character Transparency: ${playerTransparent ? 'ON' : 'OFF'} (Press T to toggle)`,
-    '',
-    2000
-  );
-}
-
 function setControlsExpanded(next) {
   controlsExpanded = next;
   controlsDrawer.classList.toggle('hidden', !controlsExpanded);
@@ -1588,15 +1639,9 @@ function setControlsExpanded(next) {
   btnToggleControls.textContent = controlsExpanded ? 'Keybinds & Help ▾' : 'Keybinds & Help ▴';
 }
 
-function setMazeIdExpanded(next) {
-  mazeIdExpanded = next;
-  mazeIdBody.classList.toggle('hidden', !mazeIdExpanded);
-  btnToggleMazeId.setAttribute('aria-expanded', String(mazeIdExpanded));
-  mazeIdCaret.textContent = mazeIdExpanded ? '▴' : '▾';
-}
-
 function triggerVictory() {
   if (won || gameOver) return;
+  stopAutoPilot();
   won = true;
   finishedElapsedSec = (performance.now() - startedAt) / 1000;
   sfx.playVictory();
@@ -1629,25 +1674,26 @@ function finishRace(youWon, winnerElapsedSec, winnerName = null) {
     endBadge.textContent = '🏆 RACE VICTORY';
     endBadge.className = 'modal-badge victory';
     endTitle.textContent = `You Beat ${oppName}!`;
-    endDesc.textContent = `You reached EXIT first on Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}!`;
+    endDesc.textContent = `You reached EXIT first in ${formatTime(winnerElapsedSec)}!`;
   } else {
     endBadge.textContent = '⚔ RACE FINISHED';
     endBadge.className = 'modal-badge danger';
     endTitle.textContent = `${oppName} Reached EXIT First!`;
     endDesc.textContent =
       raceType === 'online' && raceSession.role === 'guest'
-        ? `${oppName} finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Waiting for Host to start a rematch or return to Waiting Room.`
-        : `${oppName} finished Maze ${board.mazeId} in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
+        ? `${oppName} finished in ${formatTime(winnerElapsedSec)}. Waiting for Host to start a rematch or return to Waiting Room.`
+        : `${oppName} finished in ${formatTime(winnerElapsedSec)}. Ready for a rematch?`;
   }
 
+  const diffShort = board.difficulty.label.split(' ')[0];
   endStats.innerHTML = `
     <div class="stat-box">
       <span class="stat-label">WINNING TIME</span>
       <span class="stat-val">${formatTime(winnerElapsedSec)}</span>
     </div>
     <div class="stat-box">
-      <span class="stat-label">MAZE ID</span>
-      <span class="stat-val">${board.mazeId}</span>
+      <span class="stat-label">DIFFICULTY</span>
+      <span class="stat-val">${diffShort}</span>
     </div>
     <div class="stat-box">
       <span class="stat-label">YOUR BOMBS HIT</span>
@@ -1664,6 +1710,7 @@ function showEndModal(isVictory) {
   btnPlayAgain.textContent = 'New Maze';
 
   const safeTotal = board.cells.size - board.mines.size;
+  const diffShort = board.difficulty.label.split(' ')[0];
   if (isVictory) {
     endBadge.textContent = '★ ESCAPED';
     endBadge.className = 'modal-badge victory';
@@ -1684,8 +1731,8 @@ function showEndModal(isVictory) {
       <span class="stat-val">${formatTime(finishedElapsedSec)}</span>
     </div>
     <div class="stat-box">
-      <span class="stat-label">MAZE ID</span>
-      <span class="stat-val">${board.mazeId}</span>
+      <span class="stat-label">DIFFICULTY</span>
+      <span class="stat-val">${diffShort}</span>
     </div>
     <div class="stat-box">
       <span class="stat-label">ROOMS CLEARED</span>
@@ -1702,6 +1749,7 @@ function syncAllVisuals() {
     gameOver,
     won,
     detonatedKey,
+    currentRoomKey,
   });
 }
 
@@ -1969,8 +2017,6 @@ btnPlay.addEventListener('click', () => {
   overlayStart.classList.add('hidden');
 });
 
-btnToggleMazeId.addEventListener('click', () => setMazeIdExpanded(!mazeIdExpanded));
-
 btnProfile.addEventListener('click', () => openProfileModal());
 btnCloseProfile.addEventListener('click', () => {
   profileNameInput.value = normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME);
@@ -2201,16 +2247,6 @@ btnNew.addEventListener('click', () => {
 diffSelect.addEventListener('change', () => {
   if (!raceMode) startNewGame(diffSelect.value);
 });
-btnCopyId.addEventListener('click', () => {
-  if (board) copyText(board.mazeId, 'Maze ID');
-});
-btnLoadId.addEventListener('click', () => loadMazeFromInput());
-mazeIdInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    loadMazeFromInput();
-  }
-});
 btnRecenter.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
 btnToggleControls.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
 btnCloseControls.addEventListener('click', () => setControlsExpanded(false));
@@ -2220,9 +2256,6 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = muted ? '🔇' : '🔊';
 });
 
-btnEndCopyId.addEventListener('click', () => {
-  if (board) copyText(board.mazeId, 'Maze ID');
-});
 btnRetrySame.addEventListener('click', () => startNewGame(board.difficulty.id, board.seed));
 btnPlayAgain.addEventListener('click', () => {
   if (raceMode) leaveRaceMode(true);
@@ -2317,7 +2350,7 @@ viewport.addEventListener(
   { passive: false }
 );
 
-// Keyboard shortcuts
+// Keyboard shortcuts & secret QWERTY Hard AI Auto-Pilot cheat code
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const code = e.code;
@@ -2340,6 +2373,30 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Track exact cheat code sequence: qwertyuiopasdfghjklzxcvbnm
+  const keyLower = typeof e.key === 'string' && e.key.length === 1 ? e.key.toLowerCase() : '';
+  let typingCheat = false;
+  if (keyLower && /^[a-z]$/.test(keyLower)) {
+    if (keyLower === CHEAT_CODE[cheatProgress]) {
+      cheatProgress++;
+      typingCheat = cheatProgress >= 2;
+      if (cheatProgress === CHEAT_CODE.length) {
+        cheatProgress = 0;
+        activateHardAiAutoPilot();
+        return;
+      }
+    } else {
+      cheatProgress = keyLower === CHEAT_CODE[0] ? 1 : 0;
+    }
+  } else if (code !== 'ShiftLeft' && code !== 'ShiftRight') {
+    cheatProgress = 0;
+  }
+
+  // While actively typing qwertyuiop... suppress single-letter shortcuts (like R/A/C/K/E) so the maze never resets mid-code!
+  if (typingCheat) {
+    return;
+  }
+
   keysHeld.add(code);
 
   if (code === 'KeyA') {
@@ -2347,8 +2404,6 @@ window.addEventListener('keydown', (e) => {
       const targetKey = scene3d.pickHexAtClientPos(lastClientX, lastClientY);
       if (targetKey) toggleFlag(targetKey);
     }
-  } else if (code === 'KeyT') {
-    toggleTransparency();
   } else if (code === 'KeyC') {
     scene3d.resetCamera({ instant: false });
   } else if (code === 'KeyR') {
@@ -2441,14 +2496,7 @@ applyProfileToUIAndScene();
 
 const urlParams = new URLSearchParams(window.location.search);
 const raceParam = urlParams.get('race');
-const mazeParam = urlParams.get('maze');
-const decodedFromUrl = mazeParam ? decodeMazeId(mazeParam, 'medium') : null;
-
-if (decodedFromUrl) {
-  startNewGame(decodedFromUrl.difficultyId, decodedFromUrl.seed);
-} else {
-  startNewGame('medium');
-}
+startNewGame('medium');
 
 if (raceParam) {
   openRaceLobby('join');

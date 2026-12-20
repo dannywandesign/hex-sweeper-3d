@@ -178,6 +178,30 @@ test('Hard AiRival solves guaranteed boards logically from Start to Exit without
   assert.equal(ai.bombsHit, 0);
 });
 
+test('Hard AiRival auto-pilot seamlessly solves mid-game after syncFromPlayerState', () => {
+  const board = generateSolvableBoard('small', 88888);
+  const ai = new AiRival(board, 'hard');
+  const firstStep = ai.chooseNextMove();
+  assert.ok(firstStep);
+  ai.applyArrival(firstStep.targetKey);
+
+  // Hand off mid-game state to a fresh Hard AI auto-pilot
+  const pilot = new AiRival(board, 'hard');
+  pilot.syncFromPlayerState(ai.visited, ai.currentKey);
+
+  let outcome = null;
+  let steps = 0;
+  while (steps < 80) {
+    const move = pilot.chooseNextMove();
+    assert.ok(move);
+    outcome = pilot.applyArrival(move.targetKey);
+    assert.notEqual(outcome, 'bomb');
+    steps++;
+    if (outcome === 'win') break;
+  }
+  assert.equal(outcome, 'win');
+});
+
 test('generated mazes ALWAYS require opening at least one sealed ? room to reach EXIT', () => {
   for (const diffId of Object.keys(DIFFICULTIES)) {
     for (let i = 0; i < 30; i++) {

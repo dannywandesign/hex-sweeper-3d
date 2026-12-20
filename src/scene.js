@@ -512,7 +512,13 @@ function createHexRingGeometry(innerR, outerR) {
   return geo;
 }
 
-function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
+function makeHexFloorTexture(
+  text,
+  subtext,
+  accentColor,
+  bgStyle = '#0c1526',
+  { sideOffset = false } = {}
+) {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -545,12 +551,18 @@ function makeHexFloorTexture(text, subtext, accentColor, bgStyle = '#0c1526') {
     ctx.save();
     ctx.fillStyle = accentColor;
     ctx.shadowColor = accentColor;
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = sideOffset ? 10 : 16;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const mainSize = text.length > 2 ? 108 : 235;
-    ctx.font = `900 ${mainSize}px "Segoe UI", system-ui, sans-serif`;
-    ctx.fillText(text, cx, subtext ? cy - 22 : cy + 6);
+    if (sideOffset) {
+      // Smaller clue tucked cleanly inside the left side of the hex so the player in the middle never blocks it
+      ctx.font = '900 126px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(text, cx - 124, cy + 4);
+    } else {
+      const mainSize = text.length > 2 ? 108 : 235;
+      ctx.font = `900 ${mainSize}px "Segoe UI", system-ui, sans-serif`;
+      ctx.fillText(text, cx, subtext ? cy - 22 : cy + 6);
+    }
     ctx.restore();
   }
 
@@ -781,8 +793,6 @@ export class HoneycombScene {
 
     this.hoveredKey = null;
     this.hoverRing = null;
-    // Starts semi-transparent by default so room numbers stay readable underneath; press T to toggle
-    this.playerTransparent = true;
     this.character = this._createCharacterPiece({
       jacketColor: '#0ea5e9',
       skinColor: '#f5cba7',
@@ -1488,6 +1498,10 @@ export class HoneycombScene {
         `clue-${n}`,
         makeHexFloorTexture(String(n), '', CLUE_COLORS[n], boardStyle.clueBg)
       );
+      floorTextures.set(
+        `clue-side-${n}`,
+        makeHexFloorTexture(String(n), '', CLUE_COLORS[n], boardStyle.clueBg, { sideOffset: true })
+      );
     }
     floorTextures.set('start', makeHexFloorTexture('START', '', '#34d399', '#07211a'));
     floorTextures.set('goal', makeHexFloorTexture('EXIT', '', '#fbbf24', '#261a05'));
@@ -1566,9 +1580,6 @@ export class HoneycombScene {
   } = {}) {
     const group = new THREE.Group();
 
-    const charOpacity = this.playerTransparent ? 0.5 : 1.0;
-    const haloOpacity = this.playerTransparent ? 0.45 : 0.82;
-
     const haloGeo = new THREE.RingGeometry(0.68, 0.9, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
@@ -1576,7 +1587,7 @@ export class HoneycombScene {
       new THREE.MeshBasicMaterial({
         color: jacketColor,
         transparent: true,
-        opacity: haloOpacity,
+        opacity: 0.82,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -1590,15 +1601,11 @@ export class HoneycombScene {
       color: skinColor,
       roughness: 0.55,
       metalness: 0.05,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matHair = new THREE.MeshStandardMaterial({
       color: hairColor,
       roughness: 0.7,
       metalness: 0.1,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matJacket = new THREE.MeshStandardMaterial({
       color: jacketColor,
@@ -1606,39 +1613,27 @@ export class HoneycombScene {
       emissiveIntensity: 0.22,
       roughness: 0.45,
       metalness: 0.15,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matPants = new THREE.MeshStandardMaterial({
       color: '#1e293b',
       roughness: 0.65,
       metalness: 0.1,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matShoe = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       roughness: 0.4,
       metalness: 0.1,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matPack = new THREE.MeshStandardMaterial({
       color: '#334155',
       roughness: 0.55,
       metalness: 0.2,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matEye = new THREE.MeshBasicMaterial({
       color: '#0f172a',
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
     const matPackStrip = new THREE.MeshBasicMaterial({
       color: jacketColor,
-      transparent: this.playerTransparent,
-      opacity: charOpacity,
     });
 
     const charMaterials = [
@@ -1763,25 +1758,6 @@ export class HoneycombScene {
     }
     if (skinColor) matSkin.color.set(skinColor);
     if (hairColor) matHair.color.set(hairColor);
-  }
-
-  setPlayerTransparency(enabled) {
-    this.playerTransparent = Boolean(enabled);
-    const opacity = this.playerTransparent ? 0.5 : 1.0;
-    const haloOpacity = this.playerTransparent ? 0.45 : 0.82;
-
-    for (const piece of [this.character, this.rivalCharacter]) {
-      if (!piece || !piece.userData) continue;
-      for (const mat of piece.userData.charMaterials) {
-        mat.transparent = this.playerTransparent;
-        mat.opacity = opacity;
-        mat.depthWrite = true;
-        mat.needsUpdate = true;
-      }
-      piece.userData.halo.material.opacity = haloOpacity;
-      piece.userData.halo.material.needsUpdate = true;
-    }
-    return this.playerTransparent;
   }
 
   resize() {
@@ -2034,9 +2010,6 @@ export class HoneycombScene {
 
   setRivalVisible(visible) {
     this.rivalCharacter.visible = Boolean(visible);
-    if (visible) {
-      this.setPlayerTransparency(this.playerTransparent);
-    }
   }
 
   setRivalTransform(x, z, yaw, jumpY = 0) {
@@ -2239,7 +2212,7 @@ export class HoneycombScene {
     const board = this.board;
     if (!board) return;
     this._lastSyncState = state;
-    const { visited, flags, gameOver, won, detonatedKey } = state;
+    const { visited, flags, gameOver, won, detonatedKey, currentRoomKey } = state;
     const b = (BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default).board;
 
     const frontier = new Set();
@@ -2293,7 +2266,8 @@ export class HoneycombScene {
           room.badgeMesh.visible = false;
         } else {
           room.badgeMesh.visible = true;
-          room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
+          const texKey = key === currentRoomKey ? `clue-side-${clue}` : `clue-${clue}`;
+          room.badgeMat.map = this.floorTextures.get(texKey);
           room.badgeMat.needsUpdate = true;
         }
         room.pickMesh.position.y = 0.05;
@@ -2462,7 +2436,7 @@ export class HoneycombScene {
       leftLegPivot,
       rightLegPivot,
     } = piece.userData;
-    const baseHaloOpacity = this.playerTransparent ? 0.45 : 0.78;
+    const baseHaloOpacity = 0.78;
 
     if (isJumping) {
       const arc = Math.sin(jumpProgress * Math.PI);

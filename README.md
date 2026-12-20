@@ -9,25 +9,22 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** that always requires opening at least one `?` room with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Race / VS AI** mode, it triggers a **5-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Toggleable Character Transparency:** Characters start semi-transparent by default so you can read room numbers underneath — press `T` anytime to turn transparency on or off.
+- **Always-Readable Room Numbers:** When your solid 3D explorer stands on a numbered room, that room's clue shifts cleanly to the side inside the hexagon so it is never hidden behind your character.
 
 ## Difficulties
-| Difficulty | Rooms | Maze ID Prefix |
-| --- | --- | --- |
-| **Easy** | 37 | `S-` |
-| **Medium** | 61 | `M-` |
-| **Hard** | 91 | `L-` |
-| **Expert** | 127 | `H-` |
-| **Master** | 169 | `X-` |
+| Difficulty | Rooms |
+| --- | --- |
+| **Easy** | 37 |
+| **Medium** | 61 |
+| **Hard** | 91 |
+| **Expert** | 127 |
+| **Master** | 169 |
 
 ## Player Profile & Style
 Click **Profile** in the top-right corner to customize and save:
 - **Multiplayer Display Name & Profile Icon** (10 selectable icons shown in Multiplayer Waiting Rooms and the live Race bar)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to your opponent in multiplayer)
 - **6 Matching Board & Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost` — each theming both the 3D world and the honeycomb board's walls, floors, lids, and rims)
-
-## Competitive Maze IDs
-Click the collapsible **MAZE ID ▾** dropdown in the top-left panel to view, copy, or enter a deterministic Maze ID (for example `M-4K9Z2B`), or share the `?maze=M-4K9Z2B` URL directly so friends can compete on the exact same board.
 
 ## Multiplayer & VS AI Race Mode
 Click **Race Mode** in the top-right corner to race head-to-head (2–6 players in Local/Private rooms, or 1v1 vs AI) on the exact same maze with separate fog of war:
@@ -38,7 +35,6 @@ Click **Race Mode** in the top-right corner to race head-to-head (2–6 players 
 ## Controls
 - **Left-Click** — Jump to an explored room or open an adjacent sealed `?` room
 - **Right-Click** or `A` — Place or remove a red 3D bomb flag on the hovered `?` room
-- `T` — Toggle character transparency (applies to you, rivals, and AI)
 - **Left-Drag** — Tilt / orbit 3D camera
 - **Right-Drag** / **Middle-Drag** / `Shift` + **Left-Drag** — Pan camera
 - **Scroll Wheel** / `+` / `-` — Zoom in & out

@@ -175,4 +175,14 @@ export class AiRival {
   respawnAtStart() {
     this.currentKey = this.board.startKey;
   }
+
+  /**
+   * Syncs AI state to an active human player's explored rooms & current room
+   * so Hard AI Auto-Pilot can seamlessly take over mid-game from any room.
+   */
+  syncFromPlayerState(visitedSet, currentKey) {
+    this.visited = new Set(visitedSet);
+    this.flags = new Set();
+    this.currentKey = currentKey || this.board.startKey;
+  }
 }
