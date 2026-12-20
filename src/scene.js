@@ -8,11 +8,11 @@ import {
   edgeKey,
 } from './hex.js';
 
-export const WALL_HEIGHT = 0.16;
-export const LID_HEIGHT = 0.06;
-export const WALL_THICKNESS = 0.28;
-export const POST_RADIUS = 0.2;
-export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner joints -> zero corner overlap
+export const WALL_HEIGHT = 1.35;
+export const LID_HEIGHT = 1.05;
+export const WALL_THICKNESS = 0.26;
+export const POST_RADIUS = 0.21;
+export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
 
 export const BACKGROUND_THEMES = {
   default: {
@@ -516,7 +516,7 @@ function makeHexFloorTexture(
   text,
   subtext,
   accentColor,
-  bgStyle = '#0c1526',
+  _bgStyle = '#0c1526',
   { sideOffset = false } = {}
 ) {
   const size = 512;
@@ -525,27 +525,10 @@ function makeHexFloorTexture(
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
+  // Transparent background with no inner hexagon border/fill — text sits cleanly directly on the room floor
   ctx.clearRect(0, 0, size, size);
   const cx = size / 2;
   const cy = size / 2;
-  const rad = 248;
-
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i - Math.PI / 6;
-    const x = cx + rad * Math.cos(a);
-    const y = cy + rad * Math.sin(a);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = bgStyle;
-  ctx.fill();
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = accentColor;
-  ctx.stroke();
-  ctx.restore();
 
   if (text) {
     ctx.save();
@@ -1828,33 +1811,38 @@ export class HoneycombScene {
     this.defaultCamDistance = this._computeFitDistance(board.radius);
     this.resetCamera({ instant: true });
 
-    // Clean hexagonal geometries (strictly inset inside divider borders -> zero neighbor conflicts!)
+    // Clean hexagonal geometries (strictly inset inside walls -> zero neighbor conflicts!)
     const floorGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.99);
-    const slabGeo = new THREE.CylinderGeometry(HEX_RADIUS_WORLD * 0.995, HEX_RADIUS_WORLD * 0.995, 0.34, 6);
-    const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.9);
+    const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.91);
     const badgeGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.78);
     const pickGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.96);
-    const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.9);
+    const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.91);
 
-    // Flat, crisp hexagonal room divider strips & corner joints (tall vertical wall blocks removed!)
-    const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
-    const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
+    // Solid full-height architectural wall geometries (no doors — clean filled honeycomb walls!)
+    const solidWallGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
+    const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
+    const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
+    const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
 
     // 3D Red Flag beacon shared geometries
     const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.85, 8);
     const pennantGeo = new THREE.ConeGeometry(0.55, 1.05, 3);
     pennantGeo.rotateZ(-Math.PI / 2);
 
-    // 1. Build deduplicated corner joints across all hex vertices (clean flat hex intersections!)
+    // 1. Build deduplicated corner posts across all hex vertices (zero overlapping wall joints!)
     for (const cell of board.cells.values()) {
       const { x, z } = hexToWorld(cell.q, cell.r);
       const corners = hexCorners(x, z, HEX_RADIUS_WORLD);
       for (const c of corners) {
         const vKey = vertexKey(c.x, c.z);
         if (!this.cornerPosts.has(vKey)) {
+          const post = new THREE.Mesh(postGeo, this.matPost);
+          post.position.set(c.x, WALL_HEIGHT / 2, c.z);
+          this.boardGroup.add(post);
+
           const capMat = new THREE.MeshBasicMaterial({ color: '#1b3556' });
           const cap = new THREE.Mesh(postCapGeo, capMat);
-          cap.position.set(c.x, WALL_HEIGHT / 2, c.z);
+          cap.position.set(c.x, WALL_HEIGHT + 0.045, c.z);
           this.boardGroup.add(cap);
 
           this.cornerPosts.set(vKey, { capMat, touchingCells: new Set([cell.key]) });
@@ -1870,17 +1858,13 @@ export class HoneycombScene {
       const roomGroup = new THREE.Group();
       roomGroup.position.set(x, 0, z);
 
-      // Subtle solid under-board hex base slab (gives clean 3D board depth without any raised walls!)
-      const slabMesh = new THREE.Mesh(slabGeo, this.matWall);
-      slabMesh.position.y = -0.18;
-      roomGroup.add(slabMesh);
-
       const floorMesh = new THREE.Mesh(floorGeo, this.matFloor);
       roomGroup.add(floorMesh);
 
-      // Floor clue badge (shown for Start, Goal, numbered rooms 1-6, and revealed bombs; blank 0 rooms stay empty)
+      // Floor clue/label text (transparent overlay directly on room floor — no inner hexagon!)
       const badgeMat = new THREE.MeshBasicMaterial({
-        transparent: false,
+        transparent: true,
+        depthWrite: false,
       });
       const badgeMesh = new THREE.Mesh(badgeGeo, badgeMat);
       badgeMesh.position.y = 0.035;
@@ -1968,7 +1952,7 @@ export class HoneycombScene {
       });
     }
 
-    // 3. Build crisp, clear flat wall divider borders on every hex edge separating rooms cleanly
+    // 3. Build solid non-overlapping walls on every hex edge (outer and interior — doors completely filled!)
     const builtEdges = new Set();
 
     for (const cell of board.cells.values()) {
@@ -1982,11 +1966,20 @@ export class HoneycombScene {
         const wallRotY = Math.atan2(normal.x, normal.z);
 
         if (!nKey) {
+          const wallGroup = new THREE.Group();
+          wallGroup.position.set(mx, 0, mz);
+          wallGroup.rotation.y = wallRotY;
+
+          const wall = new THREE.Mesh(solidWallGeo, this.matWall);
+          wall.position.y = WALL_HEIGHT / 2;
+          wallGroup.add(wall);
+
           const rimMat = new THREE.MeshBasicMaterial({ color: '#24364f' });
           const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
-          topRim.position.set(mx, WALL_HEIGHT / 2, mz);
-          topRim.rotation.y = wallRotY;
-          this.boardGroup.add(topRim);
+          topRim.position.y = WALL_HEIGHT + 0.045;
+          wallGroup.add(topRim);
+
+          this.boardGroup.add(wallGroup);
           this.outerEdges.push({ cellKey: cell.key, rimMat });
           continue;
         }
@@ -1995,11 +1988,20 @@ export class HoneycombScene {
         if (builtEdges.has(eKey)) continue;
         builtEdges.add(eKey);
 
+        const wallGroup = new THREE.Group();
+        wallGroup.position.set(mx, 0, mz);
+        wallGroup.rotation.y = wallRotY;
+
+        const wall = new THREE.Mesh(solidWallGeo, this.matFrame);
+        wall.position.y = WALL_HEIGHT / 2;
+        wallGroup.add(wall);
+
         const rimMat = new THREE.MeshBasicMaterial({ color: '#1a283c' });
         const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
-        topRim.position.set(mx, WALL_HEIGHT / 2, mz);
-        topRim.rotation.y = wallRotY;
-        this.boardGroup.add(topRim);
+        topRim.position.y = WALL_HEIGHT + 0.045;
+        wallGroup.add(topRim);
+
+        this.boardGroup.add(wallGroup);
         this.interiorEdges.push({ sideA: cell.key, sideB: nKey, rimMat });
       }
     }

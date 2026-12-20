@@ -2686,7 +2686,7 @@ function animate(now) {
       const t = moveSegment.progress;
       jumpProgress = t;
       const smooth = t * t * (3 - 2 * t);
-      const jumpPeak = isSlowMo ? 4.4 : 2.35;
+      const jumpPeak = isSlowMo ? 5.1 : 3.0;
       const jumpY = Math.sin(Math.PI * t) * jumpPeak;
       piecePos.x = moveSegment.fromPos.x + dx * smooth;
       piecePos.z = moveSegment.fromPos.z + dz * smooth;
