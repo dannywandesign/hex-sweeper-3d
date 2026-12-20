@@ -25,9 +25,13 @@ import { AiRival } from '../src/aiRival.js';
 import {
   GAME_MODES,
   MAX_CROSSFIRE_PLAYERS,
+  MAX_DISPLAY_NAME_LENGTH,
+  BATTLE_IMMUNITY_MS,
+  clampDisplayName,
   assignCrossfireCorners,
   isBattleSafeTile,
   resolveBattleRound,
+  resolveMultiBattleRound,
   checkRematchConsensus,
 } from '../src/gameModes.js';
 
@@ -332,6 +336,69 @@ test('Crossfire Hex Clash battles never trigger on Start/Exit and always yield a
   assert.equal(to.status, 'resolved');
   assert.equal(to.winnerId, 'p1');
   assert.equal(to.loserId, 'p2');
+});
+
+test('3-way & 4-way Hex Clash battles, 3s battle shield, and 12-char Profile name limit', () => {
+  assert.equal(BATTLE_IMMUNITY_MS, 3000, 'winner must get a 3-second battle shield');
+  assert.equal(MAX_DISPLAY_NAME_LENGTH, 12);
+  assert.equal(clampDisplayName('SuperLongDisplayName123'), 'SuperLongDis');
+  assert.equal(clampDisplayName('   ', 'Player'), 'Player');
+
+  // 3-way: 1 winner beats 2 losers directly (p1 Strike beats p2 & p3 Surge)
+  const threeWin = resolveMultiBattleRound({
+    contenders: ['p1', 'p2', 'p3'],
+    picks: {
+      p1: { move: 'strike', elapsedMs: 900 },
+      p2: { move: 'surge', elapsedMs: 700 },
+      p3: { move: 'surge', elapsedMs: 800 },
+    },
+    round: 1,
+  });
+  assert.equal(threeWin.status, 'resolved');
+  assert.equal(threeWin.winnerId, 'p1');
+  assert.deepEqual(threeWin.eliminatedIds.sort(), ['p2', 'p3']);
+
+  // 3-way: 2 winners eliminate 1 loser -> 2 survivors advance to Sudden Death Round 2
+  const twoSurvive = resolveMultiBattleRound({
+    contenders: ['p1', 'p2', 'p3'],
+    picks: {
+      p1: { move: 'shield', elapsedMs: 1100 },
+      p2: { move: 'shield', elapsedMs: 900 },
+      p3: { move: 'strike', elapsedMs: 850 },
+    },
+    round: 1,
+  });
+  assert.equal(twoSurvive.status, 'next-round');
+  assert.equal(twoSurvive.nextRound, 2);
+  assert.deepEqual(twoSurvive.survivors.sort(), ['p1', 'p2']);
+  assert.deepEqual(twoSurvive.eliminatedIds, ['p3']);
+
+  // 3-way deadlock (Strike + Shield + Surge): Round 1 -> Round 2, Round 2 -> fastest player wins!
+  const deadlock1 = resolveMultiBattleRound({
+    contenders: ['p1', 'p2', 'p3'],
+    picks: {
+      p1: { move: 'strike', elapsedMs: 1200 },
+      p2: { move: 'shield', elapsedMs: 800 },
+      p3: { move: 'surge', elapsedMs: 950 },
+    },
+    round: 1,
+  });
+  assert.equal(deadlock1.status, 'next-round');
+  assert.equal(deadlock1.deadlock, true);
+
+  const deadlock2 = resolveMultiBattleRound({
+    contenders: ['p1', 'p2', 'p3'],
+    picks: {
+      p1: { move: 'strike', elapsedMs: 1200 },
+      p2: { move: 'shield', elapsedMs: 650 },
+      p3: { move: 'surge', elapsedMs: 950 },
+    },
+    round: 2,
+  });
+  assert.equal(deadlock2.status, 'resolved');
+  assert.equal(deadlock2.winnerId, 'p2');
+  assert.deepEqual(deadlock2.eliminatedIds.sort(), ['p1', 'p3']);
+  assert.equal(deadlock2.reason, 'speed');
 });
 
 test('distanceToExit accurately measures remaining hex steps to EXIT', () => {

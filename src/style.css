@@ -509,16 +509,41 @@ select:focus {
   line-height: 1;
 }
 
-.race-mode-pill {
-  font-size: 10.5px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(244, 63, 94, 0.2);
-  border: 1px solid rgba(251, 113, 133, 0.65);
-  color: #fecdd3;
+/* Floating Cursor Tooltip for hovered opponents in Crossfire Duel */
+.player-hover-tooltip {
+  position: fixed;
+  z-index: 44;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(8, 13, 26, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  transform: translate(-50%, calc(-100% - 14px));
   white-space: nowrap;
+}
+
+.hover-player-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.hover-player-row .profile-avatar-badge {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+
+.hover-player-row .profile-avatar-badge.is-hex {
+  font-size: 13px;
 }
 
 /* Top-Center Live Multiplayer / AI Race Bar */
@@ -653,9 +678,9 @@ select:focus {
   box-shadow: 0 0 16px rgba(244, 63, 94, 0.45);
 }
 
-/* Crossfire Duel — Hex Clash Battle Modal */
+/* Crossfire Duel — 2-way to 6-way Hex Clash Battle Modal */
 .battle-card {
-  width: min(490px, 100%);
+  width: min(540px, 100%);
   border-color: rgba(244, 63, 94, 0.65);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78), 0 0 36px rgba(244, 63, 94, 0.25);
 }
@@ -667,12 +692,11 @@ select:focus {
   gap: 8px;
 }
 
-.battle-fighters {
+.battle-fighters-list {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 10px;
+  padding: 12px;
   border-radius: 12px;
   background: rgba(6, 10, 20, 0.88);
   border: 1px solid rgba(148, 163, 184, 0.22);
@@ -684,6 +708,25 @@ select:focus {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.battle-fighter.is-you {
+  border-color: rgba(34, 211, 238, 0.45);
+  background: rgba(12, 34, 56, 0.55);
+}
+
+.battle-fighter.is-eliminated {
+  opacity: 0.52;
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.battle-fighter.is-winner {
+  border-color: rgba(52, 211, 153, 0.8);
+  background: rgba(6, 78, 59, 0.45);
 }
 
 .battle-avatar {
@@ -1313,6 +1356,24 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.name-char-count {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.name-char-count.at-limit {
+  color: #fbbf24;
 }
 
 .profile-name-input {

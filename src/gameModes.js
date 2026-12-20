@@ -1,9 +1,10 @@
 import { hexKey } from './hex.js';
 
 export const MAX_CROSSFIRE_PLAYERS = 6;
+export const MAX_DISPLAY_NAME_LENGTH = 12;
 export const BATTLE_ROUND_MS = 6000;
 export const BATTLE_SUDDEN_DEATH_MS = 5000;
-export const BATTLE_IMMUNITY_MS = 2800;
+export const BATTLE_IMMUNITY_MS = 3000;
 
 export const GAME_MODES = {
   classic: {
@@ -16,7 +17,7 @@ export const GAME_MODES = {
     id: 'crossfire',
     label: 'Crossfire Duel',
     shortLabel: 'Crossfire',
-    desc: 'Opposite hexagon corners (max 6 players), unique mazes for each player, live visible moves, and head-to-head Hex Clash battles on shared tiles!',
+    desc: 'Opposite hexagon corners (max 6 players), unique mazes for each player, live visible moves, and 2–6 player Hex Clash battles on shared tiles!',
   },
 };
 
@@ -54,12 +55,15 @@ export function getBattleMove(moveId) {
 }
 
 /**
+ * Normalizes and enforces the maximum Profile display name length (12 chars).
+ */
+export function clampDisplayName(raw, fallback = 'Player') {
+  const clean = String(raw ?? '').trim().slice(0, MAX_DISPLAY_NAME_LENGTH);
+  return clean || fallback;
+}
+
+/**
  * Returns the 6 corner Start -> Opposite Exit pairs for a pointy-top hex grid of given radius.
- * Pairing order guarantees:
- *  - 2 players: opposite corners West <-> East
- *  - 3 players: P1 & P2 opposite (West <-> East), P3 at NW corner -> SE corner
- *  - 4 players: P1 <-> P2 opposite, P3 <-> P4 opposite
- *  - 5-6 players: fills remaining NE <-> SW opposite pair (max 6 corners)
  */
 export function getCrossfireCornerPairs(radius) {
   const r = Math.max(1, Math.floor(Number(radius) || 4));
@@ -78,8 +82,7 @@ const MAX_CODE_SEED = 36 ** 6;
 export function derivePlayerMazeSeed(baseSeed, slotIndex) {
   const s = (Number(baseSeed) || 1) >>> 0;
   const idx = (Number(slotIndex) || 0) >>> 0;
-  // Large odd prime stride ensures every player gets a completely different solvable mine layout
-  const mixed = (Math.imul(s ^ (idx + 1) * 2654435761, 2246822519) + idx * 97531) >>> 0;
+  const mixed = (Math.imul(s ^ ((idx + 1) * 2654435761), 2246822519) + idx * 97531) >>> 0;
   return mixed % MAX_CODE_SEED;
 }
 
@@ -108,22 +111,149 @@ export function assignCrossfireCorners(playerIds, radius, baseSeed) {
 }
 
 /**
- * Battles NEVER initiate on either combatant's Start or Exit hexagon tile.
+ * Battles NEVER initiate on any participating player's Start or Exit hexagon tile.
  */
 export function isBattleSafeTile(cellKey, assignA, assignB) {
   if (!cellKey) return true;
+  if (Array.isArray(assignA)) {
+    return assignA.some((a) => a && (cellKey === a.startKey || cellKey === a.goalKey));
+  }
   if (assignA && (cellKey === assignA.startKey || cellKey === assignA.goalKey)) return true;
   if (assignB && (cellKey === assignB.startKey || cellKey === assignB.goalKey)) return true;
   return false;
 }
 
+function pickFastestWinner(contenders, picks, tieBreakSeed = 0) {
+  const sorted = [...contenders].sort((a, b) => {
+    const tA = Number.isFinite(picks[a]?.elapsedMs) ? picks[a].elapsedMs : Infinity;
+    const tB = Number.isFinite(picks[b]?.elapsedMs) ? picks[b].elapsedMs : Infinity;
+    if (tA !== tB) return tA - tB;
+    return String(a).localeCompare(String(b));
+  });
+  const bestTime = Number.isFinite(picks[sorted[0]]?.elapsedMs)
+    ? picks[sorted[0]].elapsedMs
+    : Infinity;
+  const tiedBest = sorted.filter(
+    (id) => (Number.isFinite(picks[id]?.elapsedMs) ? picks[id].elapsedMs : Infinity) === bestTime
+  );
+  if (tiedBest.length === 1) return tiedBest[0];
+  return tiedBest[Math.abs(Math.floor(tieBreakSeed)) % tiedBest.length];
+}
+
 /**
- * Resolves a single Hex Clash battle round deterministically.
- * - Valid moves: 'strike' | 'shield' | 'surge' (null if timed out).
- * - Round 1 identical moves -> { status: 'tie', nextRound: 2 } (Sudden Death!).
- * - Round 2+ identical moves -> faster lock-in time wins (guaranteed winner & loser!).
- * - Single timeout -> the player who chose wins.
- * - Double timeout -> deterministic tiebreak (guaranteed winner & loser!).
+ * Resolves a 2-way, 3-way, 4-way, 5-way, or 6-way Hex Clash battle round deterministically.
+ * - `contenders`: array of active playerIds still alive in this round.
+ * - `picks`: map/object of `{ [playerId]: { move: 'strike'|'shield'|'surge'|null, elapsedMs: number } }`.
+ * - Eliminates timed-out players first; if 2 distinct moves appear, winning move survives and losing move is eliminated.
+ * - If 2+ survivors remain (or 1 move / 3-way deadlock):
+ *    - Round 1 -> advances surviving contenders to Round 2 (Sudden Death!).
+ *    - Round 2+ -> fastest reaction time among surviving contenders wins outright!
+ * - Always resolves to a SINGLE `winnerId` and `eliminatedIds` (so everyone else dies and goes back to START!).
+ */
+export function resolveMultiBattleRound({
+  contenders,
+  picks = {},
+  round = 1,
+  tieBreakSeed = 0,
+}) {
+  const active = [...new Set(contenders || [])].filter(Boolean);
+  if (active.length === 0) {
+    return { status: 'resolved', winnerId: null, eliminatedIds: [], movesByPlayer: {}, reason: 'empty' };
+  }
+  if (active.length === 1) {
+    return {
+      status: 'resolved',
+      winnerId: active[0],
+      eliminatedIds: [],
+      movesByPlayer: { [active[0]]: MOVE_MAP.has(picks[active[0]]?.move) ? picks[active[0]].move : null },
+      reason: 'forfeit',
+    };
+  }
+
+  const movesByPlayer = {};
+  const validPickers = [];
+  const timedOut = [];
+
+  for (const id of active) {
+    const rawMove = picks[id]?.move;
+    const valid = MOVE_MAP.has(rawMove) ? rawMove : null;
+    movesByPlayer[id] = valid;
+    if (valid) validPickers.push(id);
+    else timedOut.push(id);
+  }
+
+  // Nobody picked -> deterministic single winner
+  if (validPickers.length === 0) {
+    const winnerId = active[Math.abs(Math.floor(tieBreakSeed)) % active.length];
+    return {
+      status: 'resolved',
+      winnerId,
+      eliminatedIds: active.filter((id) => id !== winnerId),
+      movesByPlayer,
+      reason: 'double-timeout',
+    };
+  }
+
+  // Only 1 player picked -> instant timeout victory!
+  if (validPickers.length === 1) {
+    const winnerId = validPickers[0];
+    return {
+      status: 'resolved',
+      winnerId,
+      eliminatedIds: active.filter((id) => id !== winnerId),
+      movesByPlayer,
+      reason: 'timeout',
+    };
+  }
+
+  // 2+ valid pickers: check distinct moves among valid pickers
+  const distinctMoves = [...new Set(validPickers.map((id) => movesByPlayer[id]))];
+  let survivors = validPickers;
+  let roundEliminated = [...timedOut];
+
+  if (distinctMoves.length === 2) {
+    const [m1, m2] = distinctMoves;
+    const winningMove = MOVE_MAP.get(m1).beats === m2 ? m1 : m2;
+    survivors = validPickers.filter((id) => movesByPlayer[id] === winningMove);
+    const moveLosers = validPickers.filter((id) => movesByPlayer[id] !== winningMove);
+    roundEliminated = [...timedOut, ...moveLosers];
+
+    if (survivors.length === 1) {
+      return {
+        status: 'resolved',
+        winnerId: survivors[0],
+        eliminatedIds: active.filter((id) => id !== survivors[0]),
+        movesByPlayer,
+        reason: 'clash',
+      };
+    }
+  }
+
+  // Still 2+ contenders tied (same move, 3-way deadlock, or multiple winners of the 2-move clash)
+  if (round < 2) {
+    return {
+      status: 'next-round',
+      nextRound: round + 1,
+      survivors,
+      eliminatedIds: roundEliminated,
+      movesByPlayer,
+      deadlock: distinctMoves.length === 3,
+    };
+  }
+
+  // Round 2+ (Sudden Death): fastest reaction time among surviving contenders wins outright!
+  const winnerId = pickFastestWinner(survivors, picks, tieBreakSeed);
+  return {
+    status: 'resolved',
+    winnerId,
+    eliminatedIds: active.filter((id) => id !== winnerId),
+    movesByPlayer,
+    reason: 'speed',
+  };
+}
+
+/**
+ * Convenience wrapper for 2-player clash resolution.
  */
 export function resolveBattleRound({
   playerA,
@@ -135,74 +265,31 @@ export function resolveBattleRound({
   round = 1,
   tieBreakSeed = 0,
 }) {
-  const validA = MOVE_MAP.has(moveA) ? moveA : null;
-  const validB = MOVE_MAP.has(moveB) ? moveB : null;
+  const res = resolveMultiBattleRound({
+    contenders: [playerA, playerB],
+    picks: {
+      [playerA]: { move: moveA, elapsedMs: elapsedA },
+      [playerB]: { move: moveB, elapsedMs: elapsedB },
+    },
+    round,
+    tieBreakSeed,
+  });
 
-  if (validA && !validB) {
+  if (res.status === 'next-round') {
     return {
-      status: 'resolved',
-      winnerId: playerA,
-      loserId: playerB,
-      moveA: validA,
-      moveB: null,
-      reason: 'timeout',
+      status: 'tie',
+      nextRound: res.nextRound,
+      moveA: res.movesByPlayer[playerA],
+      moveB: res.movesByPlayer[playerB],
     };
   }
-  if (!validA && validB) {
-    return {
-      status: 'resolved',
-      winnerId: playerB,
-      loserId: playerA,
-      moveA: null,
-      moveB: validB,
-      reason: 'timeout',
-    };
-  }
-  if (!validA && !validB) {
-    const aWins = (Math.abs(Math.floor(tieBreakSeed)) % 2) === 0;
-    return {
-      status: 'resolved',
-      winnerId: aWins ? playerA : playerB,
-      loserId: aWins ? playerB : playerA,
-      moveA: null,
-      moveB: null,
-      reason: 'double-timeout',
-    };
-  }
-
-  if (validA === validB) {
-    if (round < 2) {
-      return {
-        status: 'tie',
-        nextRound: round + 1,
-        moveA: validA,
-        moveB: validB,
-      };
-    }
-    // Sudden death tie-break: faster reaction time wins!
-    const tA = Number.isFinite(elapsedA) ? elapsedA : Infinity;
-    const tB = Number.isFinite(elapsedB) ? elapsedB : Infinity;
-    const aWins =
-      tA !== tB ? tA < tB : (Math.abs(Math.floor(tieBreakSeed)) % 2) === 0;
-    return {
-      status: 'resolved',
-      winnerId: aWins ? playerA : playerB,
-      loserId: aWins ? playerB : playerA,
-      moveA: validA,
-      moveB: validB,
-      reason: 'speed',
-    };
-  }
-
-  const mA = MOVE_MAP.get(validA);
-  const aWins = mA.beats === validB;
   return {
     status: 'resolved',
-    winnerId: aWins ? playerA : playerB,
-    loserId: aWins ? playerB : playerA,
-    moveA: validA,
-    moveB: validB,
-    reason: 'clash',
+    winnerId: res.winnerId,
+    loserId: res.winnerId === playerA ? playerB : playerA,
+    moveA: res.movesByPlayer[playerA],
+    moveB: res.movesByPlayer[playerB],
+    reason: res.reason,
   };
 }
 

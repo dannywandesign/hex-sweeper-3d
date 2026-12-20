@@ -611,51 +611,6 @@ function makeLidTexture(mode, boardStyle = BACKGROUND_THEMES.default.board) {
   return tex;
 }
 
-function makeNameTagTexture(label, accentColor = '#f43f5e') {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 72;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  const text = String(label || 'Player').slice(0, 18);
-  const padX = 18;
-  ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
-  const metrics = ctx.measureText(text);
-  const boxW = Math.min(244, Math.max(96, Math.ceil(metrics.width) + padX * 2));
-  const boxH = 50;
-  const x = (canvas.width - boxW) / 2;
-  const y = (canvas.height - boxH) / 2;
-  const r = 24;
-
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + boxW - r, y);
-  ctx.quadraticCurveTo(x + boxW, y, x + boxW, y + r);
-  ctx.lineTo(x + boxW, y + boxH - r);
-  ctx.quadraticCurveTo(x + boxW, y + boxH, x + boxW - r, y + boxH);
-  ctx.lineTo(x + r, y + boxH);
-  ctx.quadraticCurveTo(x, y + boxH, x, y + boxH - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-
-  ctx.fillStyle = 'rgba(8, 13, 26, 0.9)';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = accentColor || '#f43f5e';
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1, boxW - 22);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function vertexKey(x, z) {
   return `${Math.round(x * 100)},${Math.round(z * 100)}`;
 }
@@ -1790,12 +1745,6 @@ export class HoneycombScene {
       if (entry.group && entry.group.parent) {
         entry.group.parent.remove(entry.group);
       }
-      if (entry.nameTagMat?.map) {
-        entry.nameTagMat.map.dispose();
-      }
-      if (entry.nameTagMat) {
-        entry.nameTagMat.dispose();
-      }
     }
     this.remotePlayers.clear();
   }
@@ -1814,28 +1763,24 @@ export class HoneycombScene {
   ) {
     if (!peerId) return;
     let entry = this.remotePlayers.get(peerId);
-    const labelText = icon ? `${icon} ${name}` : name;
 
     if (!entry) {
       const group = this._createCharacterPiece({ jacketColor, skinColor, hairColor });
-      const nameTex = makeNameTagTexture(labelText, jacketColor);
-      const nameTagMat = new THREE.SpriteMaterial({
-        map: nameTex,
-        transparent: true,
-        depthTest: false,
-      });
-      const nameTag = new THREE.Sprite(nameTagMat);
-      nameTag.scale.set(5.4, 1.52, 1);
-      nameTag.position.set(0, 3.65, 0);
-      nameTag.renderOrder = 6;
-      group.add(nameTag);
+      // Invisible generous hover hit cylinder around the character so hovering over them reveals their name cleanly!
+      const hitMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.15, 1.15, 2.9, 10),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitMesh.position.y = 1.45;
+      hitMesh.userData = { remotePeerId: peerId };
+      group.add(hitMesh);
 
       entry = {
         peerId,
         group,
-        nameTag,
-        nameTagMat,
-        labelText,
+        hitMesh,
+        name,
+        icon,
         jacketColor,
         cellKey: null,
         pos: new THREE.Vector3(0, 0, 0),
@@ -1851,6 +1796,9 @@ export class HoneycombScene {
       this.remotePlayers.set(peerId, entry);
       this.boardGroup.add(group);
     } else {
+      entry.name = name;
+      entry.icon = icon;
+      entry.jacketColor = jacketColor;
       const { matJacket, matSkin, matHair, matPackStrip, halo } = entry.group.userData;
       if (jacketColor) {
         matJacket.color.set(jacketColor);
@@ -1864,13 +1812,6 @@ export class HoneycombScene {
       }
       if (hairColor) matHair.color.set(hairColor);
 
-      if (entry.labelText !== labelText || entry.jacketColor !== jacketColor) {
-        entry.labelText = labelText;
-        entry.jacketColor = jacketColor;
-        if (entry.nameTagMat.map) entry.nameTagMat.map.dispose();
-        entry.nameTagMat.map = makeNameTagTexture(labelText, jacketColor);
-        entry.nameTagMat.needsUpdate = true;
-      }
       if (!entry.group.parent) {
         this.boardGroup.add(entry.group);
       }
@@ -1899,9 +1840,41 @@ export class HoneycombScene {
     if (entry.group && entry.group.parent) {
       entry.group.parent.remove(entry.group);
     }
-    if (entry.nameTagMat?.map) entry.nameTagMat.map.dispose();
-    if (entry.nameTagMat) entry.nameTagMat.dispose();
     this.remotePlayers.delete(peerId);
+  }
+
+  /**
+   * Returns peerIds of visible remote players under the cursor (either directly hitting their
+   * 3D character mesh or standing on the hovered hex cell).
+   */
+  pickRemotePlayersAtClientPos(clientX, clientY, pickedHexKey = null) {
+    const found = new Set();
+    const hitMeshes = [];
+    for (const entry of this.remotePlayers.values()) {
+      if (!entry.group.visible || !entry.alive) continue;
+      if (pickedHexKey && entry.cellKey === pickedHexKey) {
+        found.add(entry.peerId);
+      }
+      if (entry.hitMesh) {
+        hitMeshes.push(entry.hitMesh);
+      }
+    }
+
+    if (hitMeshes.length > 0) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this._ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this._ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this._ndc, this.camera);
+        const hits = this.raycaster.intersectObjects(hitMeshes, false);
+        for (const h of hits) {
+          const pid = h.object?.userData?.remotePeerId;
+          if (pid) found.add(pid);
+        }
+      }
+    }
+
+    return [...found];
   }
 
   animateRemoteJump(peerId, fromKey, toKey) {
@@ -2777,10 +2750,6 @@ export class HoneycombScene {
         const surfaceY = this._cellSurfaceY(entry.cellKey);
         entry.pos.y += (surfaceY - entry.pos.y) * Math.min(1, dt * 14);
         entry.group.position.y = entry.pos.y;
-      }
-
-      if (entry.nameTag) {
-        entry.nameTag.position.y = 3.65 + entry.jumpHeight;
       }
 
       this._animateHumanPiece(

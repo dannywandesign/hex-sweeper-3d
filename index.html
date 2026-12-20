@@ -74,12 +74,14 @@
       </button>
     </div>
 
-    <!-- Top-Center Live Race Bar (supports 2–6 players in Classic Race & Crossfire Duel) -->
+    <!-- Top-Center Live Race Bar (supports 2–6 players; no gamemode text shown at top) -->
     <div id="race-bar" class="race-bar hidden">
-      <span id="race-mode-pill" class="race-mode-pill hidden">⚔️ Crossfire</span>
       <div id="race-players-list" class="race-players-list"></div>
       <button id="btn-leave-race" class="btn btn-ghost btn-xs">Leave</button>
     </div>
+
+    <!-- Floating Cursor Tooltip showing hovered opponent name(s) in Crossfire Duel -->
+    <div id="player-hover-tooltip" class="player-hover-tooltip hidden" aria-hidden="true"></div>
 
     <!-- Top-Right HUD: Profile, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
@@ -161,13 +163,16 @@
         </p>
 
         <div class="profile-section">
-          <label class="field-label" for="profile-name-input">Multiplayer Display Name</label>
+          <div class="field-label-row">
+            <label class="field-label" for="profile-name-input">Multiplayer Display Name</label>
+            <span id="profile-name-count" class="name-char-count">6 / 12</span>
+          </div>
           <input
             id="profile-name-input"
             type="text"
             class="profile-name-input"
-            maxlength="16"
-            placeholder="Player"
+            maxlength="12"
+            placeholder="Player (max 12 chars)"
             spellcheck="false"
             autocomplete="off"
           />
@@ -408,7 +413,7 @@
       </div>
     </div>
 
-    <!-- Crossfire Duel Head-to-Head Battle Modal (Hex Clash) -->
+    <!-- Crossfire Duel Multi-Player Battle Modal (2-way to 6-way Hex Clash) -->
     <div id="overlay-battle" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Hex Clash Battle">
       <div class="modal-card battle-card">
         <div class="battle-top-row">
@@ -417,22 +422,10 @@
         </div>
         <h2 id="battle-title">Tile Battle!</h2>
         <p id="battle-subtitle" class="modal-desc">
-          Two explorers landed on the same hex! Winner stays alive — loser explodes and goes back to START.
+          Explorers collided on the same hex! The winner stays alive with a 3s battle shield — everyone else explodes and goes back to START.
         </p>
 
-        <div class="battle-fighters">
-          <div class="battle-fighter" id="battle-fighter-you">
-            <span id="battle-you-badge" class="profile-avatar-badge battle-avatar">⬡</span>
-            <span id="battle-you-name" class="battle-fighter-name">You</span>
-            <span id="battle-you-pick" class="battle-pick-chip">Choosing...</span>
-          </div>
-          <span class="battle-vs">VS</span>
-          <div class="battle-fighter" id="battle-fighter-opp">
-            <span id="battle-opp-badge" class="profile-avatar-badge battle-avatar">⬡</span>
-            <span id="battle-opp-name" class="battle-fighter-name">Opponent</span>
-            <span id="battle-opp-pick" class="battle-pick-chip">Choosing...</span>
-          </div>
-        </div>
+        <div id="battle-fighters-list" class="battle-fighters-list"></div>
 
         <div class="battle-timer-wrap">
           <div class="battle-timer-track">
