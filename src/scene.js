@@ -10,9 +10,9 @@ import {
 
 export const WALL_HEIGHT = 1.35;
 export const LID_HEIGHT = 1.05;
-export const WALL_THICKNESS = 0.26;
-export const POST_RADIUS = 0.21;
-export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.35; // strictly between corner posts -> zero corner overlap
+export const WALL_THICKNESS = 0.28;
+export const POST_RADIUS = 0.165;
+export const EDGE_SPAN = HEX_RADIUS_WORLD - POST_RADIUS * 1.75; // meets corner posts flush -> zero overlap/z-fighting
 
 export const BACKGROUND_THEMES = {
   default: {
@@ -25,23 +25,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#131d30',
     rim: '#38bdf8',
     board: {
-      wall: '#1a263a',
-      frame: '#25354f',
-      post: '#223149',
-      floor: '#0e1624',
+      wall: '#273954',
+      frame: '#334a6b',
+      post: '#2e4361',
+      floor: '#0d1522',
       roughness: 0.52,
       metalness: 0.42,
       clueBg: '#0d182b',
-      lidHidden: ['#111a2c', '#09101d'],
-      lidHiddenBorder: 'rgba(51, 65, 85, 0.35)',
-      lidFrontier: ['#223552', '#142036'],
-      lidFrontierBorder: 'rgba(56, 189, 248, 0.48)',
+      lidHidden: ['#141f33', '#0d1525'],
+      lidFrontier: ['#233756', '#17263f'],
       qColor: '#7dd3fc',
       qGlow: '#38bdf8',
-      rimHidden: '#1a283c',
-      rimOuter: '#24364f',
-      rimFrontier: '#3c526d',
-      rimVisited: '#4d647f',
+      rimWall: '#6882a3',
     },
   },
   space: {
@@ -54,23 +49,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#11182f',
     rim: '#60a5fa',
     board: {
-      wall: '#131936',
-      frame: '#1d2752',
-      post: '#1a234a',
+      wall: '#1e2954',
+      frame: '#2a3970',
+      post: '#243163',
       floor: '#090d21',
       roughness: 0.42,
       metalness: 0.58,
       clueBg: '#0b112c',
-      lidHidden: ['#131b3d', '#080c1f'],
-      lidHiddenBorder: 'rgba(96, 165, 250, 0.30)',
-      lidFrontier: ['#1e2d66', '#10183a'],
-      lidFrontierBorder: 'rgba(96, 165, 250, 0.62)',
+      lidHidden: ['#141d42', '#0b1029'],
+      lidFrontier: ['#213370', '#131f47'],
       qColor: '#93c5fd',
       qGlow: '#60a5fa',
-      rimHidden: '#1c2650',
-      rimOuter: '#2c3d7a',
-      rimFrontier: '#4660a8',
-      rimVisited: '#5e7fd1',
+      rimWall: '#6b8ad6',
     },
   },
   indigo: {
@@ -83,23 +73,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#1a1438',
     rim: '#a78bfa',
     board: {
-      wall: '#1d163d',
-      frame: '#2b2059',
-      post: '#251b4d',
+      wall: '#2d225c',
+      frame: '#3d2f7a',
+      post: '#35286b',
       floor: '#100b26',
       roughness: 0.36,
       metalness: 0.62,
       clueBg: '#150e33',
-      lidHidden: ['#1f1645', '#0f0a24'],
-      lidHiddenBorder: 'rgba(167, 139, 250, 0.36)',
-      lidFrontier: ['#342273', '#1c1242'],
-      lidFrontierBorder: 'rgba(192, 132, 252, 0.72)',
+      lidHidden: ['#21184a', '#130d2e'],
+      lidFrontier: ['#372678', '#21164d'],
       qColor: '#d8b4fe',
       qGlow: '#a855f7',
-      rimHidden: '#2a1e59',
-      rimOuter: '#422f87',
-      rimFrontier: '#6548bd',
-      rimVisited: '#8b6be0',
+      rimWall: '#8d70e0',
     },
   },
   emerald: {
@@ -112,23 +97,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#0a2626',
     rim: '#34d399',
     board: {
-      wall: '#0f2b2b',
-      frame: '#183f3d',
-      post: '#143635',
+      wall: '#184240',
+      frame: '#225956',
+      post: '#1d4d4a',
       floor: '#07191a',
       roughness: 0.68,
       metalness: 0.24,
       clueBg: '#082120',
-      lidHidden: ['#0f2e2d', '#071919'],
-      lidHiddenBorder: 'rgba(45, 212, 191, 0.32)',
-      lidFrontier: ['#154944', '#0b2b29'],
-      lidFrontierBorder: 'rgba(52, 211, 153, 0.62)',
+      lidHidden: ['#113332', '#091f1f'],
+      lidFrontier: ['#19524d', '#0f3331'],
       qColor: '#6ee7b7',
       qGlow: '#34d399',
-      rimHidden: '#143a38',
-      rimOuter: '#1f5450',
-      rimFrontier: '#2d7870',
-      rimVisited: '#3fa195',
+      rimWall: '#3b878c',
     },
   },
   volcanic: {
@@ -141,23 +121,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#2b1015',
     rim: '#fb923c',
     board: {
-      wall: '#2e1616',
-      frame: '#42201d',
-      post: '#381a18',
+      wall: '#452220',
+      frame: '#5c2e29',
+      post: '#4f2723',
       floor: '#180a0b',
       roughness: 0.86,
       metalness: 0.16,
       clueBg: '#200d0d',
-      lidHidden: ['#2c1415', '#17090a'],
-      lidHiddenBorder: 'rgba(251, 146, 60, 0.30)',
-      lidFrontier: ['#4f2018', '#2c100d'],
-      lidFrontierBorder: 'rgba(251, 146, 60, 0.68)',
+      lidHidden: ['#2e1516', '#1c0b0c'],
+      lidFrontier: ['#54231a', '#33130f'],
       qColor: '#fdba74',
       qGlow: '#f97316',
-      rimHidden: '#3b1c1a',
-      rimOuter: '#572922',
-      rimFrontier: '#87412d',
-      rimVisited: '#b35c3b',
+      rimWall: '#ba6d4c',
     },
   },
   arctic: {
@@ -170,23 +145,18 @@ export const BACKGROUND_THEMES = {
     hemiGround: '#1d324d',
     rim: '#93c5fd',
     board: {
-      wall: '#26405e',
-      frame: '#35587d',
-      post: '#2e4d6e',
+      wall: '#34557a',
+      frame: '#456e99',
+      post: '#3c618a',
       floor: '#112136',
       roughness: 0.48,
       metalness: 0.32,
       clueBg: '#13263d',
-      lidHidden: ['#213b59', '#13263d'],
-      lidHiddenBorder: 'rgba(186, 230, 253, 0.38)',
-      lidFrontier: ['#2e547a', '#1b3857'],
-      lidFrontierBorder: 'rgba(125, 211, 252, 0.72)',
+      lidHidden: ['#223d5c', '#162b45'],
+      lidFrontier: ['#315b85', '#1f3f61'],
       qColor: '#e0f2fe',
       qGlow: '#38bdf8',
-      rimHidden: '#2e4e70',
-      rimOuter: '#467099',
-      rimFrontier: '#6595c2',
-      rimVisited: '#89b9e3',
+      rimWall: '#8abbe3',
     },
   },
 };
@@ -614,25 +584,7 @@ function makeLidTexture(mode, boardStyle = BACKGROUND_THEMES.default.board) {
     }
   }
 
-  // Subtle recessed inner hex frame
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i - Math.PI / 6;
-    const x = cx + (rad - 24) * Math.cos(a);
-    const y = cy + (rad - 24) * Math.sin(a);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle =
-    mode === 'frontier'
-      ? boardStyle.lidFrontierBorder
-      : mode === 'flagged'
-      ? 'rgba(239, 68, 68, 0.85)'
-      : boardStyle.lidHiddenBorder;
-  ctx.stroke();
-
+  // No inner hexagon outline on ?, unseen, or flagged lids — the 3D walls cleanly frame every room!
   if (mode === 'frontier') {
     ctx.beginPath();
     ctx.arc(cx, cy, 80, 0, Math.PI * 2);
@@ -1811,25 +1763,25 @@ export class HoneycombScene {
     this.defaultCamDistance = this._computeFitDistance(board.radius);
     this.resetCamera({ instant: true });
 
-    // Clean hexagonal geometries (strictly inset inside walls -> zero neighbor conflicts!)
+    // Clean hexagonal geometries (lids fit flush wall-to-wall -> no inner shadow gap or neighbor conflicts!)
     const floorGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.99);
-    const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.91);
+    const lidGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.955);
     const badgeGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.78);
     const pickGeo = createHexDiskGeometry(HEX_RADIUS_WORLD * 0.96);
-    const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.76, HEX_RADIUS_WORLD * 0.91);
+    const hoverRingGeo = createHexRingGeometry(HEX_RADIUS_WORLD * 0.78, HEX_RADIUS_WORLD * 0.93);
 
-    // Solid full-height architectural wall geometries (no doors — clean filled honeycomb walls!)
+    // Solid full-height architectural wall geometries (no doors — clear, crisp, conflict-free honeycomb walls!)
     const solidWallGeo = new THREE.BoxGeometry(EDGE_SPAN, WALL_HEIGHT, WALL_THICKNESS);
-    const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.09, WALL_THICKNESS + 0.02);
+    const topRimBarGeo = new THREE.BoxGeometry(EDGE_SPAN, 0.1, WALL_THICKNESS + 0.04);
     const postGeo = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, WALL_HEIGHT, 6);
-    const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.01, POST_RADIUS + 0.01, 0.09, 6);
+    const postCapGeo = new THREE.CylinderGeometry(POST_RADIUS + 0.02, POST_RADIUS + 0.02, 0.104, 6);
 
     // 3D Red Flag beacon shared geometries
     const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.85, 8);
     const pennantGeo = new THREE.ConeGeometry(0.55, 1.05, 3);
     pennantGeo.rotateZ(-Math.PI / 2);
 
-    // 1. Build deduplicated corner posts across all hex vertices (zero overlapping wall joints!)
+    // 1. Build deduplicated corner posts across all hex vertices (0.004m cap lift eliminates coplanar corner z-fighting!)
     for (const cell of board.cells.values()) {
       const { x, z } = hexToWorld(cell.q, cell.r);
       const corners = hexCorners(x, z, HEX_RADIUS_WORLD);
@@ -1840,9 +1792,9 @@ export class HoneycombScene {
           post.position.set(c.x, WALL_HEIGHT / 2, c.z);
           this.boardGroup.add(post);
 
-          const capMat = new THREE.MeshBasicMaterial({ color: '#1b3556' });
+          const capMat = new THREE.MeshBasicMaterial({ color: '#6882a3' });
           const cap = new THREE.Mesh(postCapGeo, capMat);
-          cap.position.set(c.x, WALL_HEIGHT + 0.045, c.z);
+          cap.position.set(c.x, WALL_HEIGHT + 0.052, c.z);
           this.boardGroup.add(cap);
 
           this.cornerPosts.set(vKey, { capMat, touchingCells: new Set([cell.key]) });
@@ -1974,9 +1926,9 @@ export class HoneycombScene {
           wall.position.y = WALL_HEIGHT / 2;
           wallGroup.add(wall);
 
-          const rimMat = new THREE.MeshBasicMaterial({ color: '#24364f' });
+          const rimMat = new THREE.MeshBasicMaterial({ color: '#6882a3' });
           const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
-          topRim.position.y = WALL_HEIGHT + 0.045;
+          topRim.position.y = WALL_HEIGHT + 0.05;
           wallGroup.add(topRim);
 
           this.boardGroup.add(wallGroup);
@@ -1996,9 +1948,9 @@ export class HoneycombScene {
         wall.position.y = WALL_HEIGHT / 2;
         wallGroup.add(wall);
 
-        const rimMat = new THREE.MeshBasicMaterial({ color: '#1a283c' });
+        const rimMat = new THREE.MeshBasicMaterial({ color: '#6882a3' });
         const topRim = new THREE.Mesh(topRimBarGeo, rimMat);
-        topRim.position.y = WALL_HEIGHT + 0.045;
+        topRim.position.y = WALL_HEIGHT + 0.05;
         wallGroup.add(topRim);
 
         this.boardGroup.add(wallGroup);
@@ -2215,18 +2167,14 @@ export class HoneycombScene {
     else this.hoverRingMat.color.set('#34d399');
   }
 
-  _edgeRimColor(cellA, cellB, { visited, flags, detonatedKey }) {
+  _edgeRimColor(cellA, cellB, { detonatedKey }) {
     const board = this.board;
     const b = (BACKGROUND_THEMES[this.activeThemeId] || BACKGROUND_THEMES.default).board;
-    if (detonatedKey && (cellA === detonatedKey || cellB === detonatedKey)) return '#c9404a';
-    if (cellA === board.startKey || cellB === board.startKey) return '#2ca378';
-    if (cellA === board.goalKey || cellB === board.goalKey) return '#c99c35';
-    if (flags.has(cellA) || (cellB && flags.has(cellB))) return '#c9404a';
-    const aVis = visited.has(cellA);
-    const bVis = cellB ? visited.has(cellB) : false;
-    if (aVis && bVis) return b.rimVisited;
-    if (aVis || bVis) return b.rimFrontier;
-    return b.rimHidden;
+    // Uniform crisp wall outline across the board — only START (green), EXIT (gold), and detonated bomb (red) get accents so wall colors never conflict!
+    if (detonatedKey && (cellA === detonatedKey || cellB === detonatedKey)) return '#ef4444';
+    if (cellA === board.startKey || cellB === board.startKey) return '#34d399';
+    if (cellA === board.goalKey || cellB === board.goalKey) return '#eab308';
+    return b.rimWall;
   }
 
   syncState(state) {
@@ -2314,30 +2262,21 @@ export class HoneycombScene {
 
     // 2. Update outer boundary wall rims
     for (const edge of this.outerEdges) {
-      const col = this._edgeRimColor(edge.cellKey, null, { visited, flags, detonatedKey });
-      edge.rimMat.color.set(col === b.rimHidden ? b.rimOuter : col);
+      edge.rimMat.color.set(this._edgeRimColor(edge.cellKey, null, { detonatedKey }));
     }
 
     // 3. Update solid interior wall rims
     for (const edge of this.interiorEdges) {
-      const rimColor = this._edgeRimColor(edge.sideA, edge.sideB, {
-        visited,
-        flags,
-        detonatedKey,
-      });
-      edge.rimMat.color.set(rimColor);
+      edge.rimMat.color.set(this._edgeRimColor(edge.sideA, edge.sideB, { detonatedKey }));
     }
 
-    // 4. Update corner post caps to seamlessly match subtle wall rims
+    // 4. Update corner post caps to seamlessly match wall rims (zero patchy/conflicting colors!)
     for (const post of this.cornerPosts.values()) {
-      let col = b.rimHidden;
+      let col = b.rimWall;
       const cellsArr = [...post.touchingCells];
-      if (detonatedKey && cellsArr.includes(detonatedKey)) col = '#c9404a';
-      else if (cellsArr.includes(board.startKey)) col = '#2ca378';
-      else if (cellsArr.includes(board.goalKey)) col = '#c99c35';
-      else if (cellsArr.some((k) => flags.has(k))) col = '#c9404a';
-      else if (cellsArr.some((k) => visited.has(k))) col = b.rimVisited;
-      else if (cellsArr.length < 3) col = b.rimOuter;
+      if (detonatedKey && cellsArr.includes(detonatedKey)) col = '#ef4444';
+      else if (cellsArr.includes(board.startKey)) col = '#34d399';
+      else if (cellsArr.includes(board.goalKey)) col = '#eab308';
       post.capMat.color.set(col);
     }
   }
