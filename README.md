@@ -5,12 +5,20 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 - **Play Live (Web Browser):** https://dannywandesign.github.io/hex-sweeper-3d/
 - **Play on iPhone / Mobile (Installable PWA App — Cross-Play Compatible!):** https://dannywandesign.github.io/hex-sweeper-3d-mobile/
 
+## Start Menu & Modes
+When you open the game, the 3D honeycomb rotates slowly at a **45° angle** behind the Start menu. From there you can set your **Username** (up to 12 characters, synced with **Profile**) and jump straight into any mode:
+- **Solo:** Play solo across 5 solvable maze sizes with instant **New** maze generation.
+- **Multiplayer:** Opens the dedicated Multiplayer popup (**Local**, **Host**, and **Join**) for 2–6 player live matches and cross-play with the iPhone / Mobile PWA.
+- **VS AI:** Opens the dedicated **VS AI** popup to pick a maze size and race 1v1 against an **Easy**, **Medium**, or **Hard** AI opponent.
+
+Use the **Menu** button in the top-right toolbar at any time to return to the Start menu.
+
 ## How It Works
-- **Point & Click Room-to-Room Jumping:** Start at the green-outlined **START** chamber and click any explored room or adjacent `?` chamber to jump your customizable 3D human explorer over the solid hexagonal walls toward **EXIT**.
+- **Point & Click Room-to-Room Jumping:** Start at the green-outlined **START** chamber and click any explored room or adjacent `?` chamber to jump your 3D character over the solid hexagonal walls toward **EXIT**.
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** that always requires opening at least one `?` room with zero forced guesses.
-- **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your explorer immediately; in **Multiplayer / VS AI** mode, it triggers a **6-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Always-Readable Room Numbers:** When your 3D explorer stands on a numbered room, that room's clue shifts cleanly to the side inside the hexagon so it is never hidden behind your character.
+- **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your character immediately; in **Multiplayer** or **VS AI** mode, it triggers a **6-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
+- **Always-Readable Room Numbers:** When your 3D character stands on a numbered room, that room's clue shifts cleanly to the side inside the hexagon so it is never hidden behind your piece.
 
 ## Difficulties
 | Difficulty | Rooms |
@@ -21,17 +29,23 @@ A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honey
 | **Expert** | 127 |
 | **Master** | 169 |
 
-## Player Profile & Style
-Click **Profile** in the top-right corner to customize and save:
-- **Multiplayer Display Name & Profile Icon** (12-character limit with live counter and 10 selectable icons shown in Multiplayer Waiting Rooms, the top race bar, and opponent hover tooltips)
+## Player Profile, 3D Animals & Themed Bombs
+Click **Profile** in the top-right toolbar to customize and save:
+- **Display Name & Profile Icon** (12-character limit with live counter, synced with the Start menu, plus 10 selectable icons shown in Multiplayer Waiting Rooms, the top race bar, and opponent hover tooltips)
 - **3D Character Colors** (8 jacket/accent colors, 4 skin tones, 5 hair colors — synced live to other players in multiplayer)
-- **6 Matching Board & Background Styles** (`Default` clean minimal view + 5 full-360° rough low-poly 3D environments: `Deep Space`, `Cyber Grid`, `Emerald Aurora`, `Volcanic Dusk`, and `Arctic Frost` — each theming both the 3D world and the honeycomb board's walls, floors, and lids)
+- **6 Matching Board, Character & Bomb Styles:** Switching Background Style transforms the 3D environment, the honeycomb board's walls/floors/lids, your 3D character, and every 3D bomb on the board:
+  - **Default:** Clean dark slate board, hatless human explorer with layered swept hairstyle, and classic spiked crimson-steel naval mines
+  - **Deep Space:** Starry cosmos backdrop, **Cosmic Cat** (glowing ears, whiskers, astro-collar, star-tip tail), and violet plasma singularity bombs
+  - **Cyber Grid:** Stepped neon canyon backdrop, **Neon Night Owl** (glowing cyan eyes, golden beak, neon-trimmed wings), and magenta wireframe glitch-cube bombs
+  - **Emerald Aurora:** Bioluminescent aurora landscape, **Enchanted Forest Stag** (branching glowing emerald antlers), and toxic spore-pod bombs
+  - **Volcanic Dusk:** Molten volcanic terrain, **Magma Dragon** (obsidian horns, fiery spread wings, dorsal spikes, spade tail), and cracked obsidian magma-boulder bombs
+  - **Arctic Frost:** Snowy glacial peaks, **Polar Bear** (snowy fur, round ears, button nose, cozy accent scarf), and 6-pointed crystalline frost-star bombs
 
-## Multiplayer & VS AI Race Mode
-Click the top-center **⚔️ Race Mode** button to play with 2–6 players (Local or Online rooms, plus cross-play with the [iPhone / Mobile PWA](https://dannywandesign.github.io/hex-sweeper-3d-mobile/)) or 1v1 against Easy, Medium, or Hard AI:
+## Multiplayer (Local, Host & Join)
+Choose **Multiplayer** from the Start menu to play with 2–6 players across **Local**, **Host**, or **Join** tabs (including full cross-play with the [iPhone / Mobile PWA](https://dannywandesign.github.io/hex-sweeper-3d-mobile/)):
 - **Two Multiplayer Game Modes (Host Controlled in Waiting Room):**
-  - **🏁 Classic Race:** All players race on the exact same maze from **START** to **EXIT** with separate fog of war. Opponents remain hidden from your 3D board while the top bar tracks everyone's live distance to **EXIT**.
-  - **⚔️ Crossfire Duel (2–6 Players):** Players spawn on opposite corners of the hexagon (2P West ↔ East, 3P opposite + 3rd corner, 4–6P paired across all 3 opposite axes) so your opponent's **START** is your **EXIT**. Every player gets their own **unique guaranteed-solvable maze**, all players' 3D jumps are **visible live** across the honeycomb (hover over any opponent to see their name), and landing on the same non-Start/non-Exit tile triggers a **2-way to 6-way Hex Clash** battle (`⚔️ Strike`, `🛡️ Shield`, `⚡ Surge` with Sudden Death tiebreaker). Only the winner stays alive (receiving a **3-second post-battle shield**), while everyone else explodes and returns to their **START**!
+  - **Classic Race:** All players race on the exact same maze from **START** to **EXIT** with separate fog of war. Opponents remain hidden from your 3D board while the top bar tracks everyone's live distance to **EXIT**.
+  - **Crossfire Duel (2–6 Players):** Players spawn on opposite corners of the hexagon (2P West ↔ East, 3P opposite + 3rd corner, 4–6P paired across all 3 opposite axes) so your opponent's **START** is your **EXIT**. Every player gets their own **unique guaranteed-solvable maze**, all players' 3D moves are **visible live** across the honeycomb (hover over any opponent to see their name), and landing on the same non-Start/non-Exit tile triggers a **2-way to 6-way Hex Clash** battle (`Strike`, `Shield`, `Surge` with Sudden Death tiebreaker). Only the winner stays alive (receiving a **3-second post-battle shield**), while everyone else explodes and returns to their **START**.
 - **Open Rooms Browser (Local & Online):** Open rooms appear in a stable, non-flickering list showing host info, mode, difficulty, and player count. Rooms automatically re-open for new players as soon as a match finishes.
 - **Host Controls & Unanimous Rematch Voting:** Inside the Waiting Room, the Host chooses Game Mode and Maze Difficulty, can transfer Host (**Make Host**), or **Kick** players. After a match ends, everyone can click **Vote Rematch** to automatically launch a brand-new maze together once all players vote.
 
