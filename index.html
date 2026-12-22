@@ -66,14 +66,6 @@
       </div>
     </aside>
 
-    <!-- Top-Center Prominent Race Mode Launcher (visible in Solo mode; replaced by #race-bar during a race) -->
-    <div id="race-launcher" class="race-launcher">
-      <button id="btn-race" class="btn btn-race btn-race-hero" title="Local / Online Multiplayer, Crossfire Duel &amp; VS AI">
-        <span class="race-hero-icon">⚔️</span>
-        <span>Race Mode</span>
-      </button>
-    </div>
-
     <!-- Top-Center Live Race Bar (supports 2–6 players; no gamemode text shown at top) -->
     <div id="race-bar" class="race-bar hidden">
       <div id="race-players-list" class="race-players-list"></div>
@@ -83,9 +75,10 @@
     <!-- Floating Cursor Tooltip showing hovered opponent name(s) in Crossfire Duel -->
     <div id="player-hover-tooltip" class="player-hover-tooltip hidden" aria-hidden="true"></div>
 
-    <!-- Top-Right HUD: Profile, Reset View & Sound -->
+    <!-- Top-Right HUD: Menu, Profile, Reset View & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
+        <button id="btn-back-menu" class="btn btn-icon" title="Back to Start Menu">Menu</button>
         <button id="btn-profile" class="btn btn-icon" title="Customize Player Profile &amp; Style">Profile</button>
         <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
@@ -95,10 +88,9 @@
     <!-- 3-2-1-GO Countdown Overlay -->
     <div id="race-countdown" class="race-countdown hidden" aria-live="assertive">3</div>
 
-    <!-- Bottom HUD: Toast, Hover Status & Expandable Keybinds / Controls Drawer -->
+    <!-- Bottom HUD: Toast & Expandable Keybinds / Controls Drawer -->
     <div id="bottom-hud">
       <div id="toast" class="toast hidden"></div>
-      <div id="hover-status" class="hover-status hidden"></div>
 
       <!-- Expandable Keybinds & Controls Panel -->
       <div id="controls-drawer" class="controls-drawer hidden" role="region" aria-label="Controls and Keybinds">
@@ -134,13 +126,13 @@
       </button>
     </div>
 
-    <!-- Start Overlay: Username + Solo / Multiplayer / VS AI -->
-    <div id="overlay-start" class="modal-backdrop">
+    <!-- Start Overlay: 45° Rotating 3D Showcase + Username + Solo / Multiplayer / VS AI -->
+    <div id="overlay-start" class="modal-backdrop modal-start-showcase">
       <div class="modal-card">
         <h2>Hex Sweeper 3D</h2>
         <p class="modal-desc">
           Guide your explorer from <strong>START</strong> to <strong>EXIT</strong>
-          by jumping room to room across the honeycomb — solo, vs AI, or live multiplayer.
+          by jumping room to room across the 3D honeycomb — solo, vs AI, or live multiplayer.
         </p>
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Jump:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to jump your piece there over the walls.</li>
@@ -165,18 +157,9 @@
         </div>
 
         <div class="start-mode-grid">
-          <button id="btn-start-solo" class="btn btn-primary btn-lg start-mode-btn" type="button">
-            <span>🧭</span>
-            <span>Solo</span>
-          </button>
-          <button id="btn-start-multiplayer" class="btn btn-race btn-lg start-mode-btn" type="button">
-            <span>⚔️</span>
-            <span>Multiplayer</span>
-          </button>
-          <button id="btn-start-ai" class="btn btn-ai-launch btn-lg start-mode-btn" type="button">
-            <span>🤖</span>
-            <span>VS AI</span>
-          </button>
+          <button id="btn-start-solo" class="btn btn-primary btn-lg start-mode-btn" type="button">Solo</button>
+          <button id="btn-start-multiplayer" class="btn btn-race btn-lg start-mode-btn" type="button">Multiplayer</button>
+          <button id="btn-start-ai" class="btn btn-ai-launch btn-lg start-mode-btn" type="button">VS AI</button>
         </div>
       </div>
     </div>
@@ -187,7 +170,7 @@
         <button id="btn-close-profile" class="btn btn-icon modal-close-top" aria-label="Close profile">Close ✕</button>
         <h2>Player Profile &amp; Style</h2>
         <p class="modal-desc">
-          Customize your multiplayer display name, 3D character outfit, and background atmosphere. Changes apply immediately and save automatically.
+          Customize your display name, character colors, and background style — each background style transforms your 3D character into a themed animal &amp; matching 3D bombs. Changes save automatically.
         </p>
 
         <div class="profile-section">
@@ -273,21 +256,20 @@
       </div>
     </div>
 
-    <!-- Tabbed Race Lobby Modal (Local | Host | Join | VS AI) -->
+    <!-- Tabbed Multiplayer Modal (Local | Host | Join) -->
     <div id="overlay-race" class="modal-backdrop hidden">
       <div class="modal-card modal-wide modal-has-close">
-        <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close race menu">Close ✕</button>
-        <h2>Multiplayer &amp; AI Race</h2>
+        <button id="btn-close-race" class="btn btn-icon modal-close-top" aria-label="Close multiplayer menu">Close ✕</button>
+        <h2>Multiplayer</h2>
         <p class="modal-desc">
-          Play <strong>Classic Race</strong> (shared maze, hidden rivals) or <strong>Crossfire Duel</strong> (opposite hexagon corners, unique mazes, live visible moves &amp; tile battles). The Host sets the game mode and difficulty inside the waiting room.
+          Play <strong>Classic Race</strong> (shared maze, hidden rivals) or <strong>Crossfire Duel</strong> (opposite hexagon corners, unique mazes, live visible moves &amp; tile battles). Browse local rooms, host a room, or join by code.
         </p>
 
-        <!-- 4 Mode Tabs (hidden while inside an active Waiting Room) -->
-        <div id="race-tabs" class="race-tabs race-tabs-4" role="tablist">
+        <!-- 3 Multiplayer Tabs (hidden while inside an active Waiting Room) -->
+        <div id="race-tabs" class="race-tabs" role="tablist">
           <button id="tab-local" class="race-tab active" role="tab" aria-selected="true">Local</button>
           <button id="tab-host" class="race-tab" role="tab" aria-selected="false">Host</button>
           <button id="tab-join" class="race-tab" role="tab" aria-selected="false">Join</button>
-          <button id="tab-ai" class="race-tab" role="tab" aria-selected="false">VS AI</button>
         </div>
 
         <!-- TAB 1: LOCAL ROOMS (See & join open local rooms, or create your own!) -->
@@ -353,31 +335,6 @@
           </div>
         </div>
 
-        <!-- TAB 4: VS AI -->
-        <div id="panel-ai" class="race-panel hidden">
-          <div class="race-panel-inner">
-            <label class="field-label" for="race-ai-diff-select">Maze Difficulty</label>
-            <select id="race-ai-diff-select" aria-label="AI race maze difficulty">
-              <option value="small">Easy (37 Rooms)</option>
-              <option value="medium" selected>Medium (61 Rooms)</option>
-              <option value="large">Hard (91 Rooms)</option>
-              <option value="honeycomb">Expert (127 Rooms)</option>
-              <option value="extreme">Master (169 Rooms)</option>
-            </select>
-
-            <span class="field-label">AI Opponent Difficulty</span>
-            <div class="ai-level-group" role="radiogroup" aria-label="AI opponent difficulty">
-              <button type="button" class="ai-level-btn" data-ai-level="easy">Easy</button>
-              <button type="button" class="ai-level-btn active" data-ai-level="medium">Medium</button>
-              <button type="button" class="ai-level-btn" data-ai-level="hard">Hard</button>
-            </div>
-            <p id="ai-level-desc" class="race-box-sub">
-              <strong>Medium AI:</strong> Smart deduction at a steady pace with rare missteps.
-            </p>
-            <button id="btn-start-ai-race" class="btn btn-race btn-lg">Start VS AI Race</button>
-          </div>
-        </div>
-
         <!-- UNIFIED WAITING ROOM VIEW (Used for both Local & Private rooms; supports Host Transfer!) -->
         <div id="waiting-room-view" class="race-panel hidden">
           <div class="race-panel-inner">
@@ -438,6 +395,41 @@
         </div>
 
         <div id="race-lobby-status" class="race-lobby-status hidden"></div>
+      </div>
+    </div>
+
+    <!-- Dedicated VS AI Race Modal -->
+    <div id="overlay-ai" class="modal-backdrop hidden">
+      <div class="modal-card modal-wide modal-has-close">
+        <button id="btn-close-ai" class="btn btn-icon modal-close-top" aria-label="Close VS AI menu">Close ✕</button>
+        <h2>VS AI</h2>
+        <p class="modal-desc">
+          Challenge an AI rival to a head-to-head race across the exact same solvable honeycomb maze. Pick your maze size and AI difficulty, then reach <strong>EXIT</strong> first.
+        </p>
+
+        <div class="race-panel">
+          <div class="race-panel-inner">
+            <label class="field-label" for="race-ai-diff-select">Maze Difficulty</label>
+            <select id="race-ai-diff-select" aria-label="AI race maze difficulty">
+              <option value="small">Easy (37 Rooms)</option>
+              <option value="medium" selected>Medium (61 Rooms)</option>
+              <option value="large">Hard (91 Rooms)</option>
+              <option value="honeycomb">Expert (127 Rooms)</option>
+              <option value="extreme">Master (169 Rooms)</option>
+            </select>
+
+            <span class="field-label">AI Opponent Difficulty</span>
+            <div class="ai-level-group" role="radiogroup" aria-label="AI opponent difficulty">
+              <button type="button" class="ai-level-btn" data-ai-level="easy">Easy</button>
+              <button type="button" class="ai-level-btn active" data-ai-level="medium">Medium</button>
+              <button type="button" class="ai-level-btn" data-ai-level="hard">Hard</button>
+            </div>
+            <p id="ai-level-desc" class="race-box-sub">
+              <strong>Medium AI:</strong> Smart deduction at a steady pace with rare missteps.
+            </p>
+            <button id="btn-start-ai-race" class="btn btn-ai-launch btn-lg">Start VS AI Race</button>
+          </div>
+        </div>
       </div>
     </div>
 

@@ -64,8 +64,8 @@ const btnStartMultiplayer = document.getElementById('btn-start-multiplayer');
 const btnStartAi = document.getElementById('btn-start-ai');
 const startNameInput = document.getElementById('start-name-input');
 const startNameCountEl = document.getElementById('start-name-count');
+const btnBackMenu = document.getElementById('btn-back-menu');
 const btnProfile = document.getElementById('btn-profile');
-const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
@@ -82,7 +82,6 @@ const btnInspectRetry = document.getElementById('btn-inspect-retry');
 const btnInspectNew = document.getElementById('btn-inspect-new');
 
 const statTime = document.getElementById('stat-time');
-const hoverStatusEl = document.getElementById('hover-status');
 const toastEl = document.getElementById('toast');
 
 // Profile Modal elements
@@ -96,19 +95,19 @@ const skinSwatches = [...document.querySelectorAll('#swatch-skin .swatch-btn')];
 const hairSwatches = [...document.querySelectorAll('#swatch-hair .swatch-btn')];
 const themeBtns = [...document.querySelectorAll('#theme-grid .theme-btn')];
 
-// Race Lobby Modal elements
+// Start, Multiplayer & VS AI Modal elements
 const overlayStart = document.getElementById('overlay-start');
 const overlayRace = document.getElementById('overlay-race');
 const btnCloseRace = document.getElementById('btn-close-race');
+const overlayAi = document.getElementById('overlay-ai');
+const btnCloseAi = document.getElementById('btn-close-ai');
 const raceTabsEl = document.getElementById('race-tabs');
 const tabLocal = document.getElementById('tab-local');
 const tabHost = document.getElementById('tab-host');
 const tabJoin = document.getElementById('tab-join');
-const tabAi = document.getElementById('tab-ai');
 const panelLocal = document.getElementById('panel-local');
 const panelHost = document.getElementById('panel-host');
 const panelJoin = document.getElementById('panel-join');
-const panelAi = document.getElementById('panel-ai');
 
 const btnEnterLocal = document.getElementById('btn-enter-local');
 const localOpenRoomsListEl = document.getElementById('local-open-rooms-list');
@@ -146,8 +145,7 @@ const guestDiffLabel = document.getElementById('guest-diff-label');
 const guestWaitingBanner = document.getElementById('guest-waiting-banner');
 const raceLobbyStatus = document.getElementById('race-lobby-status');
 
-// Top-center Race launcher, live race bar, hover tooltip, Battle modal & countdown
-const raceLauncher = document.getElementById('race-launcher');
+// Top-center live race bar, hover tooltip, Battle modal & countdown
 const raceBar = document.getElementById('race-bar');
 const racePlayersListEl = document.getElementById('race-players-list');
 const btnLeaveRace = document.getElementById('btn-leave-race');
@@ -634,7 +632,6 @@ const raceSession = new RaceSession({
     aiRival = null;
     inWaitingRoom = false;
     raceBar.classList.add('hidden');
-    raceLauncher.classList.remove('hidden');
     overlayEnd.classList.add('hidden');
     scene3d.setRivalVisible(false);
     scene3d.clearRemotePlayers();
@@ -732,7 +729,6 @@ const raceSession = new RaceSession({
         activeGameMode = 'classic';
         crossfireAssignments = null;
         raceBar.classList.add('hidden');
-        raceLauncher.classList.remove('hidden');
         overlayEnd.classList.add('hidden');
         scene3d.setRivalVisible(false);
         scene3d.clearRemotePlayers();
@@ -876,10 +872,13 @@ let lastClientY = 0;
 const keysHeld = new Set();
 let toastTimer = null;
 
+let returnToStartOnClose = false;
+
 function isAnyModalOpen() {
   return (
     startedModalOpen ||
     !overlayRace.classList.contains('hidden') ||
+    !overlayAi.classList.contains('hidden') ||
     !overlayProfile.classList.contains('hidden') ||
     !overlayBattle.classList.contains('hidden')
   );
@@ -1896,10 +1895,13 @@ function beginSyncedRace(
   crossfireAssignments = activeGameMode === 'crossfire' ? assignments : null;
 
   startedModalOpen = false;
+  returnToStartOnClose = false;
+  document.body.classList.remove('in-start-menu');
   overlayStart.classList.add('hidden');
   overlayRace.classList.add('hidden');
+  overlayAi.classList.add('hidden');
   overlayProfile.classList.add('hidden');
-  raceLauncher.classList.add('hidden');
+  scene3d.setMenuShowcase(false, { instant: false });
   raceBar.classList.remove('hidden');
   diffSelect.disabled = true;
   btnNew.disabled = true;
@@ -2052,7 +2054,6 @@ function leaveRaceMode(sendDisconnect = true) {
   aiRival = null;
   inWaitingRoom = false;
   raceBar.classList.add('hidden');
-  raceLauncher.classList.remove('hidden');
   scene3d.setRivalVisible(false);
   scene3d.clearRemotePlayers();
   diffSelect.disabled = false;
@@ -2162,7 +2163,6 @@ function beginNextMoveStep() {
 
   hopParity *= -1;
   sfx.playJump();
-  scene3d.triggerJumpTakeoff(fromPos.x, fromPos.z);
 
   if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
     raceSession.send({ type: 'step', fromKey: currentRoomKey, toKey: nextKey });
@@ -2265,7 +2265,6 @@ function completeMoveStep(seg) {
     }
 
     revealSafeRoom(currentRoomKey);
-    scene3d.triggerJumpLanding(piecePos.x, piecePos.z);
     syncAllVisuals();
 
     if (currentRoomKey === board.goalKey) {
@@ -2287,8 +2286,6 @@ function completeMoveStep(seg) {
       }
       return;
     }
-  } else {
-    scene3d.triggerJumpLanding(piecePos.x, piecePos.z);
   }
 
   syncAllVisuals();
@@ -2591,7 +2588,6 @@ function updatePlayerHoverTooltip(pickedHexKey) {
 function refreshHover() {
   if (!board || isAnyModalOpen() || gameOver || won || pointerDown || raceLockedCountdown || respawning) {
     scene3d.setHoverHex(null, null);
-    hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
     hidePlayerHoverTooltip();
     return;
@@ -2602,7 +2598,6 @@ function refreshHover() {
 
   if (!picked) {
     scene3d.setHoverHex(null, null);
-    hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
     return;
   }
@@ -2612,7 +2607,6 @@ function refreshHover() {
 
   if (!isVis && !isFront) {
     scene3d.setHoverHex(null, null);
-    hoverStatusEl.classList.add('hidden');
     viewport.classList.remove('can-click');
     return;
   }
@@ -2624,27 +2618,15 @@ function refreshHover() {
   if (isFlagged) {
     status = 'flagged';
     viewport.classList.add('can-click');
-    hoverStatusEl.className = 'hover-status flagged';
-    hoverStatusEl.textContent = '⚑ Flagged Bomb • Right-Click / A to Unflag';
   } else if (isGoal && isFront) {
     status = 'goal';
     viewport.classList.add('can-click');
-    hoverStatusEl.className = 'hover-status goal';
-    hoverStatusEl.textContent = 'EXIT — Click to Jump & Escape!';
   } else if (isFront) {
     status = 'frontier';
     viewport.classList.add('can-click');
-    hoverStatusEl.className = 'hover-status';
-    hoverStatusEl.textContent = 'Sealed Room (?) — Left-Click to Jump • Right-Click / A to Flag';
   } else {
     status = 'visited';
     viewport.classList.add('can-click');
-    const clue = board.clues.get(picked);
-    hoverStatusEl.className = 'hover-status safe';
-    hoverStatusEl.textContent =
-      picked === currentRoomKey
-        ? `Your Explorer is here (${clue} adjacent bomb${clue === 1 ? '' : 's'})`
-        : `Safe Chamber (${clue} adjacent bomb${clue === 1 ? '' : 's'}) — Click to Jump Here`;
   }
 
   scene3d.setHoverHex(picked, status);
@@ -2654,23 +2636,23 @@ function refreshHover() {
 
 function switchRaceTab(tabId) {
   if (inWaitingRoom) return;
-  activeRaceTab = tabId;
+  const resolvedTab = tabId === 'host' || tabId === 'join' ? tabId : 'local';
+  activeRaceTab = resolvedTab;
 
   const tabs = [
     [tabLocal, panelLocal, 'local'],
     [tabHost, panelHost, 'host'],
     [tabJoin, panelJoin, 'join'],
-    [tabAi, panelAi, 'ai'],
   ];
   for (const [btn, panel, id] of tabs) {
-    const active = id === tabId;
+    const active = id === resolvedTab;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
     panel.classList.toggle('hidden', !active);
   }
   waitingRoomView.classList.add('hidden');
   raceLobbyStatus.classList.add('hidden');
-  if (tabId === 'local' || tabId === 'join') {
+  if (resolvedTab === 'local' || resolvedTab === 'join') {
     lobbyDirectory.scan();
     renderOpenRoomsLists();
   }
@@ -2720,7 +2702,6 @@ function renderWaitingRoomState() {
   panelLocal.classList.add('hidden');
   panelHost.classList.add('hidden');
   panelJoin.classList.add('hidden');
-  panelAi.classList.add('hidden');
   waitingRoomView.classList.remove('hidden');
 
   waitingRoomBadge.textContent = isLocal
@@ -2849,13 +2830,50 @@ function renderWaitingRoomState() {
   }
 }
 
-function openRaceLobby(initialTab = 'local') {
+function openStartMenu({ instantCamera = false } = {}) {
+  if (raceMode || inWaitingRoom || raceSession.role) {
+    leaveRaceMode(true);
+    startNewGame(diffSelect.value);
+  } else if (gameOver || won) {
+    startNewGame(diffSelect.value);
+  }
+  setControlsExpanded(false);
+  returnToStartOnClose = false;
+  startedModalOpen = true;
+  document.body.classList.add('in-start-menu');
+  overlayRace.classList.add('hidden');
+  overlayAi.classList.add('hidden');
+  overlayProfile.classList.add('hidden');
+  overlayEnd.classList.add('hidden');
+  inspectBar.classList.add('hidden');
+  overlayStart.classList.remove('hidden');
+  applyProfileToUIAndScene();
+  scene3d.setMenuShowcase(true, { instant: instantCamera });
+  refreshHover();
+}
+
+function dismissStartMenuToSolo() {
+  commitStartUsername();
+  returnToStartOnClose = false;
   startedModalOpen = false;
+  document.body.classList.remove('in-start-menu');
   overlayStart.classList.add('hidden');
+  scene3d.setMenuShowcase(false, { instant: false });
+  refreshHover();
+}
+
+function openRaceLobby(initialTab = 'local', { fromStart = false } = {}) {
+  startedModalOpen = false;
+  returnToStartOnClose = fromStart;
+  overlayStart.classList.add('hidden');
+  overlayAi.classList.add('hidden');
   overlayProfile.classList.add('hidden');
   overlayEnd.classList.add('hidden');
 
-  raceAiDiffSelect.value = diffSelect.value;
+  if (!fromStart) {
+    document.body.classList.remove('in-start-menu');
+    scene3d.setMenuShowcase(false, { instant: false });
+  }
 
   if (!inWaitingRoom) {
     resetLobbyViews();
@@ -2868,10 +2886,24 @@ function openRaceLobby(initialTab = 'local') {
   overlayRace.classList.remove('hidden');
 }
 
-function openProfileModal() {
+function openAiModal({ fromStart = false } = {}) {
   startedModalOpen = false;
+  returnToStartOnClose = fromStart;
   overlayStart.classList.add('hidden');
   overlayRace.classList.add('hidden');
+  overlayProfile.classList.add('hidden');
+  overlayEnd.classList.add('hidden');
+
+  raceAiDiffSelect.value = diffSelect.value;
+  overlayAi.classList.remove('hidden');
+}
+
+function openProfileModal() {
+  startedModalOpen = false;
+  document.body.classList.remove('in-start-menu');
+  overlayStart.classList.add('hidden');
+  overlayRace.classList.add('hidden');
+  overlayAi.classList.add('hidden');
   applyProfileToUIAndScene();
   overlayProfile.classList.remove('hidden');
 }
@@ -2911,19 +2943,21 @@ if (startNameInput) {
 }
 
 btnStartSolo.addEventListener('click', () => {
-  commitStartUsername();
-  startedModalOpen = false;
-  overlayStart.classList.add('hidden');
+  dismissStartMenuToSolo();
 });
 
 btnStartMultiplayer.addEventListener('click', () => {
   commitStartUsername();
-  openRaceLobby('local');
+  openRaceLobby('local', { fromStart: true });
 });
 
 btnStartAi.addEventListener('click', () => {
   commitStartUsername();
-  openRaceLobby('ai');
+  openAiModal({ fromStart: true });
+});
+
+btnBackMenu.addEventListener('click', () => {
+  openStartMenu({ instantCamera: false });
 });
 
 btnProfile.addEventListener('click', () => openProfileModal());
@@ -2991,12 +3025,9 @@ themeBtns.forEach((btn) => {
   });
 });
 
-btnRace.addEventListener('click', () => openRaceLobby('local'));
-
 tabLocal.addEventListener('click', () => switchRaceTab('local'));
 tabHost.addEventListener('click', () => switchRaceTab('host'));
 tabJoin.addEventListener('click', () => switchRaceTab('join'));
-tabAi.addEventListener('click', () => switchRaceTab('ai'));
 
 btnCloseRace.addEventListener('click', () => {
   overlayRace.classList.add('hidden');
@@ -3005,6 +3036,16 @@ btnCloseRace.addEventListener('click', () => {
     raceSession.disconnect();
     onlinePeers.clear();
     resetLobbyViews();
+  }
+  if (returnToStartOnClose && !raceMode) {
+    openStartMenu({ instantCamera: false });
+  }
+});
+
+btnCloseAi.addEventListener('click', () => {
+  overlayAi.classList.add('hidden');
+  if (returnToStartOnClose && !raceMode) {
+    openStartMenu({ instantCamera: false });
   }
 });
 
@@ -3201,7 +3242,6 @@ btnBackWaiting.addEventListener('click', () => {
   activeGameMode = 'classic';
   crossfireAssignments = null;
   raceBar.classList.add('hidden');
-  raceLauncher.classList.remove('hidden');
   overlayEnd.classList.add('hidden');
   scene3d.setRivalVisible(false);
   scene3d.clearRemotePlayers();
@@ -3333,8 +3373,7 @@ window.addEventListener('keydown', (e) => {
 
   if (startedModalOpen) {
     if (code === 'Enter' || code === 'Space') {
-      startedModalOpen = false;
-      overlayStart.classList.add('hidden');
+      dismissStartMenuToSolo();
     }
     return;
   }
@@ -3353,6 +3392,11 @@ window.addEventListener('keydown', (e) => {
 
   if (!overlayRace.classList.contains('hidden')) {
     if (code === 'Escape') btnCloseRace.click();
+    return;
+  }
+
+  if (!overlayAi.classList.contains('hidden')) {
+    if (code === 'Escape') btnCloseAi.click();
     return;
   }
 
@@ -3462,7 +3506,7 @@ function animate(now) {
     statTime.textContent = formatTime((now - startedAt) / 1000);
   }
 
-  scene3d.update(dt, elapsed, isJumping, jumpProgress, hopParity, false, 0, 1);
+  scene3d.update(dt, elapsed);
 }
 
 window.addEventListener('resize', () => {
@@ -3482,9 +3526,12 @@ const raceParam = urlParams.get('race');
 startNewGame('medium');
 
 if (raceParam) {
-  openRaceLobby('join');
+  openRaceLobby('join', { fromStart: false });
   joinRoomInput.value = raceParam.toUpperCase();
   raceSession.join(raceParam);
+} else {
+  document.body.classList.add('in-start-menu');
+  scene3d.setMenuShowcase(true, { instant: true });
 }
 
 requestAnimationFrame(animate);

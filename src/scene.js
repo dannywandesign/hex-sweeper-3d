@@ -694,14 +694,18 @@ export class HoneycombScene {
     this.boardGroup = new THREE.Group();
     this.scene.add(this.boardGroup);
 
-    // Camera parameters (starts in overhead bird's-eye view)
+    // Camera parameters (starts in 45° rotating 3D showcase at Start menu; bird's-eye during gameplay)
     this.camTarget = new THREE.Vector3(0, 0, 0);
     this.camTargetDesired = new THREE.Vector3(0, 0, 0);
-    this.camAzimuth = 0;
-    this.camPolar = 0.08;
+    this.camAzimuth = 0.45;
+    this.camAzimuthDesired = 0;
+    this.camPolar = Math.PI / 4;
+    this.camPolarDesired = 0.08;
     this.camDistance = 98;
     this.camDistanceDesired = 98;
     this.defaultCamDistance = 98;
+    this.menuShowcaseActive = true;
+    this._cameraTransitioning = false;
 
     this.rooms = new Map();
     this.interiorEdges = [];
@@ -710,7 +714,6 @@ export class HoneycombScene {
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.teleportRings = [];
-    this.jumpPuffs = [];
     this.shakeTime = 0;
     this.shakeIntensity = 0;
 
@@ -725,9 +728,8 @@ export class HoneycombScene {
     this.characterPos = new THREE.Vector3(0, 0, 0);
     this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
-    this.characterLandBounce = 0;
 
-    // Rival human character for Multiplayer & VS AI Race mode
+    // Rival character for Multiplayer & VS AI Race mode
     this.rivalCharacter = this._createCharacterPiece({
       jacketColor: '#f43f5e',
       skinColor: '#f5cba7',
@@ -738,7 +740,6 @@ export class HoneycombScene {
     this.rivalPos = new THREE.Vector3(0, 0, 0);
     this.rivalJumpHeight = 0;
     this.rivalYaw = Math.PI / 2;
-    this.rivalLandBounce = 0;
 
     // Live visible multiplayer remote player pieces (used in Crossfire Duel mode, up to 5 opponents!)
     this.remotePlayers = new Map();
@@ -1708,227 +1709,484 @@ export class HoneycombScene {
     }
   }
 
-  _applyCharacterTheme(piece, themeId) {
-    if (!piece || !piece.userData || !piece.userData.themeGearGroup) return;
-    const id = BACKGROUND_THEMES[themeId] ? themeId : 'default';
-    const { themeGearGroup, hairTop, hairBack, pack, packStrip, matJacket } = piece.userData;
-    const accentHex = matJacket ? matJacket.color.getStyle() : '#0ea5e9';
+  _buildThemedAnimalModel(themeId, matJacket) {
+    const root = new THREE.Group();
 
-    while (themeGearGroup.children.length > 0) {
-      themeGearGroup.remove(themeGearGroup.children.pop());
-    }
-
-    // Default visibility of base hair & standard pack
-    hairTop.visible = true;
-    hairBack.visible = true;
-    pack.visible = true;
-    packStrip.visible = true;
-
-    if (id === 'space') {
-      // Deep Space Astronaut: glossy space helmet + gold-cyan visor + white twin-tank jetpack!
-      hairTop.visible = false;
-      hairBack.visible = false;
-      pack.visible = false;
-      packStrip.visible = false;
-
-      const helmetShell = new THREE.Mesh(
-        new THREE.SphereGeometry(0.47, 16, 14),
-        new THREE.MeshStandardMaterial({
-          color: '#f1f5f9',
-          emissive: '#38bdf8',
-          emissiveIntensity: 0.14,
-          roughness: 0.22,
-          metalness: 0.35,
-        })
-      );
-      helmetShell.position.set(0, 2.2, -0.02);
-
-      const visor = new THREE.Mesh(
-        new THREE.SphereGeometry(0.42, 14, 12, -Math.PI * 0.36, Math.PI * 0.72, Math.PI * 0.25, Math.PI * 0.44),
-        new THREE.MeshStandardMaterial({
-          color: '#fbbf24',
-          emissive: '#f59e0b',
-          emissiveIntensity: 0.65,
-          roughness: 0.12,
-          metalness: 0.85,
-        })
-      );
-      visor.position.set(0, 2.2, 0.08);
-      visor.rotation.y = Math.PI / 2;
-
-      const antenna = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 0.34, 6),
-        new THREE.MeshBasicMaterial({ color: '#7dd3fc' })
-      );
-      antenna.position.set(0.38, 2.55, -0.04);
-
-      const tankGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.74, 10);
-      const tankMat = new THREE.MeshStandardMaterial({
+    if (themeId === 'space') {
+      // Deep Space -> Cosmic Cat (pointy ears, glowing cyan inner ears, whiskers, astro collar, curved star-tip tail)
+      const furMain = new THREE.MeshStandardMaterial({
         color: '#e2e8f0',
-        roughness: 0.35,
-        metalness: 0.45,
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.14,
+        roughness: 0.45,
+        metalness: 0.15,
       });
-      const nozzleGeo = new THREE.ConeGeometry(0.14, 0.22, 8);
-      const nozzleMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
-      for (const sx of [-0.21, 0.21]) {
-        const tank = new THREE.Mesh(tankGeo, tankMat);
-        tank.position.set(sx, 1.4, -0.34);
-        const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
-        nozzle.position.set(sx, 0.96, -0.34);
-        nozzle.rotation.x = Math.PI;
-        themeGearGroup.add(tank, nozzle);
+      const furAccent = new THREE.MeshStandardMaterial({
+        color: '#94a3b8',
+        roughness: 0.5,
+        metalness: 0.2,
+      });
+      const earInnerMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#fbbf24' });
+      const noseMat = new THREE.MeshBasicMaterial({ color: '#f472b6' });
+
+      // Sitting / upright sleek cat torso
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.5, 1.08, 12), furMain);
+      torso.position.set(0, 0.72, -0.02);
+      root.add(torso);
+
+      // Paws
+      const pawGeo = new THREE.SphereGeometry(0.16, 10, 8);
+      for (const [px, py, pz] of [
+        [-0.22, 0.16, 0.3],
+        [0.22, 0.16, 0.3],
+        [-0.32, 0.18, -0.18],
+        [0.32, 0.18, -0.18],
+      ]) {
+        const paw = new THREE.Mesh(pawGeo, furAccent);
+        paw.position.set(px, py, pz);
+        paw.scale.set(1, 0.72, 1.25);
+        root.add(paw);
       }
 
-      themeGearGroup.add(helmetShell, visor, antenna);
-    } else if (id === 'indigo') {
-      // Cyber Grid Runner: glowing neon visor + angular cyber fins + glowing energy blade pack!
-      const visor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 0.18, 0.26),
-        new THREE.MeshBasicMaterial({ color: '#22d3ee' })
+      // Cosmic collar using player's chosen Profile accent color + star charm
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.09, 8, 16), matJacket);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 1.26, 0.02);
+      const starCharm = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshBasicMaterial({ color: '#fde047' })
       );
-      visor.position.set(0, 2.22, 0.29);
+      starCharm.position.set(0, 1.18, 0.42);
+      root.add(collar, starCharm);
 
-      const finGeo = new THREE.ConeGeometry(0.1, 0.42, 4);
-      const finMat = new THREE.MeshBasicMaterial({ color: '#c084fc' });
-      for (const sx of [-0.36, 0.36]) {
-        const fin = new THREE.Mesh(finGeo, finMat);
-        fin.position.set(sx, 2.48, -0.02);
-        fin.rotation.z = sx < 0 ? 0.35 : -0.35;
-        themeGearGroup.add(fin);
+      // Cat head + snout
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 14), furMain);
+      head.position.set(0, 1.66, 0.08);
+      head.scale.set(1.08, 0.96, 1.0);
+      root.add(head);
+
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), furMain);
+      muzzle.position.set(0, 1.56, 0.44);
+      muzzle.scale.set(1.25, 0.85, 0.9);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.09, 3), noseMat);
+      nose.position.set(0, 1.59, 0.59);
+      nose.rotation.x = Math.PI / 2;
+      root.add(muzzle, nose);
+
+      // Eyes
+      const eyeGeo = new THREE.SphereGeometry(0.075, 10, 8);
+      for (const sx of [-0.17, 0.17]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.position.set(sx, 1.72, 0.47);
+        root.add(eye);
       }
 
-      const holoRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.42, 0.05, 6, 6),
-        new THREE.MeshBasicMaterial({ color: '#a855f7' })
-      );
-      holoRing.position.set(0, 1.42, -0.44);
-      themeGearGroup.add(visor, holoRing);
-    } else if (id === 'emerald') {
-      // Emerald Aurora Ranger: pointed forest hood cowl + glowing emerald crystal staff on back!
-      hairTop.visible = false;
-      hairBack.visible = false;
+      // Whiskers
+      const whiskerGeo = new THREE.BoxGeometry(0.38, 0.02, 0.02);
+      const whiskerMat = new THREE.MeshBasicMaterial({ color: '#bae6fd' });
+      for (const sx of [-1, 1]) {
+        for (const dy of [-0.04, 0.04]) {
+          const w = new THREE.Mesh(whiskerGeo, whiskerMat);
+          w.position.set(sx * 0.36, 1.56 + dy, 0.48);
+          w.rotation.z = sx * (dy > 0 ? 0.14 : -0.14);
+          root.add(w);
+        }
+      }
 
-      const hoodMat = new THREE.MeshStandardMaterial({
-        color: '#065f46',
-        emissive: '#10b981',
-        emissiveIntensity: 0.28,
-        roughness: 0.72,
-        flatShading: true,
-      });
-      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.82, 6), hoodMat);
-      hood.position.set(0, 2.52, -0.06);
-      hood.rotation.x = -0.22;
+      // Prominent pointed triangular cat ears
+      const earGeo = new THREE.ConeGeometry(0.21, 0.52, 4);
+      const earInGeo = new THREE.ConeGeometry(0.11, 0.34, 4);
+      for (const sx of [-0.3, 0.3]) {
+        const ear = new THREE.Mesh(earGeo, furAccent);
+        ear.position.set(sx, 2.16, 0.06);
+        ear.rotation.z = sx < 0 ? 0.24 : -0.24;
+        const inner = new THREE.Mesh(earInGeo, earInnerMat);
+        inner.position.set(sx * 0.97, 2.13, 0.14);
+        inner.rotation.z = sx < 0 ? 0.24 : -0.24;
+        root.add(ear, inner);
+      }
 
-      const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.66, 0.28, 6), hoodMat);
-      mantle.position.set(0, 1.72, 0);
-
-      const staff = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.055, 1.9, 6),
-        new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85 })
-      );
-      staff.position.set(0.12, 1.55, -0.46);
-      staff.rotation.z = 0.38;
-
-      const staffGem = new THREE.Mesh(
+      // Sweeping upright cosmic tail with glowing star orb tip
+      const tailA = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.78, 8), furAccent);
+      tailA.position.set(0, 0.65, -0.56);
+      tailA.rotation.x = -0.68;
+      const tailB = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.72, 8), furMain);
+      tailB.position.set(0, 1.24, -0.82);
+      tailB.rotation.x = -0.12;
+      const tailStar = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.18, 0),
-        new THREE.MeshBasicMaterial({ color: '#34d399' })
+        new THREE.MeshBasicMaterial({ color: '#67e8f9' })
       );
-      staffGem.position.set(-0.24, 2.46, -0.46);
-
-      themeGearGroup.add(hood, mantle, staff, staffGem);
-    } else if (id === 'volcanic') {
-      // Volcanic Dusk Magma Knight: horned obsidian helm + molten eye slit + spiked shoulder pauldrons!
-      hairTop.visible = false;
-      hairBack.visible = false;
-
-      const armorMat = new THREE.MeshStandardMaterial({
-        color: '#291518',
-        emissive: '#9a3412',
+      tailStar.position.set(0, 1.66, -0.84);
+      root.add(tailA, tailB, tailStar);
+    } else if (themeId === 'indigo') {
+      // Cyber Grid -> Neon Night Owl (wide sculpted wings, big glowing cyan eyes, ear tufts, golden beak)
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: '#2e1f5e',
+        emissive: '#4c1d95',
+        emissiveIntensity: 0.32,
+        roughness: 0.45,
+        metalness: 0.3,
+      });
+      const wingMat = new THREE.MeshStandardMaterial({
+        color: '#1e1b4b',
+        emissive: '#6d28d9',
+        emissiveIntensity: 0.38,
+        roughness: 0.4,
+        metalness: 0.35,
+      });
+      const discMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.6 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+      const beakMat = new THREE.MeshStandardMaterial({
+        color: '#f59e0b',
+        emissive: '#d97706',
         emissiveIntensity: 0.35,
+        roughness: 0.35,
+      });
+
+      // Plump owl body + accent-colored chest plumage
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), bodyMat);
+      torso.position.set(0, 0.92, 0);
+      torso.scale.set(1.0, 1.32, 0.9);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), matJacket);
+      belly.position.set(0, 0.88, 0.24);
+      belly.scale.set(0.95, 1.2, 0.55);
+      root.add(torso, belly);
+
+      // Broad angled wings + neon wing trim
+      const wingGeo = new THREE.BoxGeometry(0.24, 1.02, 0.62);
+      const trimGeo = new THREE.BoxGeometry(0.06, 0.92, 0.1);
+      const trimMat = new THREE.MeshBasicMaterial({ color: '#e879f9' });
+      for (const sx of [-1, 1]) {
+        const wing = new THREE.Mesh(wingGeo, wingMat);
+        wing.position.set(sx * 0.64, 0.98, -0.05);
+        wing.rotation.z = sx * 0.34;
+        const trim = new THREE.Mesh(trimGeo, trimMat);
+        trim.position.set(sx * 0.76, 0.98, 0.16);
+        trim.rotation.z = sx * 0.34;
+        root.add(wing, trim);
+      }
+
+      // Fanned tail feathers
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.12, 0.56), wingMat);
+      tail.position.set(0, 0.44, -0.58);
+      tail.rotation.x = 0.45;
+      root.add(tail);
+
+      // Owl talons
+      const footGeo = new THREE.BoxGeometry(0.22, 0.1, 0.32);
+      for (const sx of [-0.24, 0.24]) {
+        const foot = new THREE.Mesh(footGeo, beakMat);
+        foot.position.set(sx, 0.12, 0.14);
+        root.add(foot);
+      }
+
+      // Big round owl head
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.49, 16, 14), bodyMat);
+      head.position.set(0, 1.82, 0.04);
+      head.scale.set(1.12, 0.95, 0.98);
+      root.add(head);
+
+      // Oversized glowing cyan eyes inside dark discs
+      const discGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 14);
+      discGeo.rotateX(Math.PI / 2);
+      const eyeGeo = new THREE.SphereGeometry(0.11, 10, 8);
+      for (const sx of [-0.2, 0.2]) {
+        const disc = new THREE.Mesh(discGeo, discMat);
+        disc.position.set(sx, 1.86, 0.45);
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.position.set(sx, 1.86, 0.49);
+        root.add(disc, eye);
+      }
+
+      // Sharp golden beak
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.32, 4), beakMat);
+      beak.position.set(0, 1.72, 0.56);
+      beak.rotation.x = Math.PI * 0.62;
+      root.add(beak);
+
+      // Feathery ear tufts
+      const tuftGeo = new THREE.ConeGeometry(0.13, 0.48, 4);
+      for (const sx of [-0.36, 0.36]) {
+        const tuft = new THREE.Mesh(tuftGeo, matJacket);
+        tuft.position.set(sx, 2.28, 0.04);
+        tuft.rotation.z = sx < 0 ? 0.42 : -0.42;
+        root.add(tuft);
+      }
+    } else if (themeId === 'emerald') {
+      // Emerald Aurora -> Enchanted Forest Stag (branching glowing emerald antlers, graceful deer body, ears, tail)
+      const coatMat = new THREE.MeshStandardMaterial({
+        color: '#a1622b',
+        emissive: '#3f2008',
+        emissiveIntensity: 0.18,
+        roughness: 0.72,
+      });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.8 });
+      const hoofMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 });
+      const antlerMat = new THREE.MeshStandardMaterial({
+        color: '#34d399',
+        emissive: '#10b981',
+        emissiveIntensity: 0.9,
+        roughness: 0.25,
+      });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+
+      // Slender quadruped stag legs + hooves
+      const legGeo = new THREE.CylinderGeometry(0.085, 0.065, 0.86, 8);
+      const hoofGeo = new THREE.CylinderGeometry(0.08, 0.095, 0.14, 8);
+      for (const [lx, lz] of [
+        [-0.24, 0.34],
+        [0.24, 0.34],
+        [-0.24, -0.36],
+        [0.24, -0.36],
+      ]) {
+        const leg = new THREE.Mesh(legGeo, coatMat);
+        leg.position.set(lx, 0.48, lz);
+        const hoof = new THREE.Mesh(hoofGeo, hoofMat);
+        hoof.position.set(lx, 0.08, lz);
+        root.add(leg, hoof);
+      }
+
+      // Deer torso + accent-colored woodland mantle
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 1.06), coatMat);
+      torso.position.set(0, 1.06, -0.02);
+      const mantle = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.62), matJacket);
+      mantle.position.set(0, 1.24, 0.08);
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), bellyMat);
+      tail.position.set(0, 1.18, -0.62);
+      tail.rotation.x = -0.7;
+      root.add(torso, mantle, tail);
+
+      // Upright neck + deer head + snout
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.64, 10), coatMat);
+      neck.position.set(0, 1.54, 0.32);
+      neck.rotation.x = 0.22;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.56), coatMat);
+      head.position.set(0, 1.9, 0.48);
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.34), coatMat);
+      snout.position.set(0, 1.84, 0.8);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), hoofMat);
+      nose.position.set(0, 1.88, 0.97);
+      root.add(neck, head, snout, nose);
+
+      // Eyes & deer ears
+      const eyeGeo = new THREE.SphereGeometry(0.055, 8, 8);
+      const earGeo = new THREE.ConeGeometry(0.11, 0.34, 4);
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.position.set(sx * 0.22, 1.94, 0.64);
+        const ear = new THREE.Mesh(earGeo, coatMat);
+        ear.position.set(sx * 0.34, 2.1, 0.36);
+        ear.rotation.z = sx * -0.72;
+        root.add(eye, ear);
+      }
+
+      // Tall branching glowing emerald antlers!
+      for (const sx of [-1, 1]) {
+        const mainBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.065, 0.78, 6), antlerMat);
+        mainBeam.position.set(sx * 0.26, 2.38, 0.42);
+        mainBeam.rotation.z = sx * -0.45;
+        mainBeam.rotation.x = -0.15;
+
+        const upperFork = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.48, 6), antlerMat);
+        upperFork.position.set(sx * 0.56, 2.66, 0.36);
+        upperFork.rotation.z = sx * -0.18;
+
+        const browTine = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.38, 6), antlerMat);
+        browTine.position.set(sx * 0.34, 2.48, 0.62);
+        browTine.rotation.x = 0.65;
+        browTine.rotation.z = sx * -0.25;
+
+        root.add(mainBeam, upperFork, browTine);
+      }
+    } else if (themeId === 'volcanic') {
+      // Volcanic Dusk -> Magma Dragon (obsidian horns, spread fiery bat wings, dorsal spikes, spade tail)
+      const scaleMat = new THREE.MeshStandardMaterial({
+        color: '#2b1418',
+        emissive: '#7c2d12',
+        emissiveIntensity: 0.32,
         roughness: 0.55,
-        metalness: 0.55,
+        metalness: 0.35,
         flatShading: true,
       });
-      const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.68, 6), armorMat);
-      helm.position.set(0, 2.22, 0);
-
-      const slit = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.12, 0.16),
-        new THREE.MeshBasicMaterial({ color: '#fb923c' })
-      );
-      slit.position.set(0, 2.2, 0.36);
-
-      const hornGeo = new THREE.ConeGeometry(0.12, 0.52, 5);
-      const hornMat = new THREE.MeshStandardMaterial({
+      const lavaMat = new THREE.MeshStandardMaterial({
         color: '#f97316',
         emissive: '#ea580c',
-        emissiveIntensity: 0.75,
-        roughness: 0.3,
+        emissiveIntensity: 0.95,
+        roughness: 0.25,
       });
-      for (const sx of [-0.38, 0.38]) {
-        const horn = new THREE.Mesh(hornGeo, hornMat);
-        horn.position.set(sx, 2.6, 0);
-        horn.rotation.z = sx < 0 ? 0.52 : -0.52;
-        themeGearGroup.add(horn);
+      const wingMembraneMat = new THREE.MeshStandardMaterial({
+        color: '#dc2626',
+        emissive: '#f97316',
+        emissiveIntensity: 0.55,
+        roughness: 0.4,
+        side: THREE.DoubleSide,
+      });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
 
-        const pauldron = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), armorMat);
-        pauldron.position.set(sx * 1.48, 1.76, 0);
-        themeGearGroup.add(pauldron);
+      // Dragon legs + clawed feet
+      const legGeo = new THREE.BoxGeometry(0.24, 0.64, 0.28);
+      for (const sx of [-0.28, 0.28]) {
+        const leg = new THREE.Mesh(legGeo, scaleMat);
+        leg.position.set(sx, 0.36, 0.02);
+        const claw = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.42), lavaMat);
+        claw.position.set(sx, 0.1, 0.14);
+        root.add(leg, claw);
       }
 
-      themeGearGroup.add(helm, slit);
-    } else if (id === 'arctic') {
-      // Arctic Frost Polar Explorer: white fur-trimmed parka hood + bright icy ski goggles!
-      hairTop.visible = false;
-      hairBack.visible = false;
+      // Armored dragon torso + accent belly plates
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.94, 0.66), scaleMat);
+      torso.position.set(0, 1.06, 0);
+      const belly = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.78, 0.16), matJacket);
+      belly.position.set(0, 1.04, 0.32);
+      root.add(torso, belly);
 
-      const parkaMat = new THREE.MeshStandardMaterial({
-        color: '#1e3a5f',
-        emissive: '#0284c7',
-        emissiveIntensity: 0.2,
-        roughness: 0.75,
-      });
-      const furMat = new THREE.MeshStandardMaterial({
-        color: '#f1f5f9',
-        emissive: '#bae6fd',
-        emissiveIntensity: 0.18,
-        roughness: 0.92,
-      });
-      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), parkaMat);
-      hood.position.set(0, 2.2, -0.06);
+      // Spread bat-like dragon wings
+      const wingGeo = new THREE.BoxGeometry(0.95, 0.76, 0.07);
+      const sparGeo = new THREE.BoxGeometry(0.98, 0.1, 0.12);
+      for (const sx of [-1, 1]) {
+        const wing = new THREE.Mesh(wingGeo, wingMembraneMat);
+        wing.position.set(sx * 0.82, 1.4, -0.34);
+        wing.rotation.y = sx * -0.45;
+        wing.rotation.z = sx * 0.25;
+        const spar = new THREE.Mesh(sparGeo, scaleMat);
+        spar.position.set(sx * 0.82, 1.74, -0.32);
+        spar.rotation.y = sx * -0.45;
+        spar.rotation.z = sx * 0.25;
+        root.add(wing, spar);
+      }
 
-      const furTrim = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.11, 8, 16), furMat);
-      furTrim.position.set(0, 2.2, 0.2);
+      // Dragon head, snout, glowing eyes & curved horns
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.58), scaleMat);
+      head.position.set(0, 1.84, 0.12);
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.44), scaleMat);
+      snout.position.set(0, 1.76, 0.56);
+      root.add(head, snout);
 
-      const goggles = new THREE.Mesh(
-        new THREE.BoxGeometry(0.56, 0.2, 0.16),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
-      );
-      goggles.position.set(0, 2.24, 0.34);
+      const eyeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.08);
+      const hornGeo = new THREE.ConeGeometry(0.11, 0.56, 5);
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        eye.position.set(sx * 0.24, 1.9, 0.4);
+        const horn = new THREE.Mesh(hornGeo, lavaMat);
+        horn.position.set(sx * 0.24, 2.26, -0.06);
+        horn.rotation.x = -0.58;
+        horn.rotation.z = sx * -0.25;
+        root.add(eye, horn);
+      }
 
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.12, 8, 14), furMat);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.set(0, 1.78, 0);
-
-      themeGearGroup.add(hood, furTrim, goggles, collar);
+      // Dorsal spine ridge + spiked dragon tail
+      const spikeGeo = new THREE.ConeGeometry(0.09, 0.28, 4);
+      for (let i = 0; i < 3; i++) {
+        const sp = new THREE.Mesh(spikeGeo, lavaMat);
+        sp.position.set(0, 1.54 - i * 0.34, -0.4);
+        sp.rotation.x = -Math.PI / 2;
+        root.add(sp);
+      }
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 6), scaleMat);
+      tail.position.set(0, 0.52, -0.78);
+      tail.rotation.x = -1.25;
+      const tailSpade = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), lavaMat);
+      tailSpade.position.set(0, 0.34, -1.25);
+      root.add(tail, tailSpade);
     } else {
-      // Default Classic Explorer: crisp explorer cap brim with accent band
-      const capBrim = new THREE.Mesh(
-        new THREE.BoxGeometry(0.64, 0.08, 0.34),
-        new THREE.MeshStandardMaterial({
-          color: accentHex,
-          emissive: accentHex,
-          emissiveIntensity: 0.3,
-          roughness: 0.45,
-        })
-      );
-      capBrim.position.set(0, 2.38, 0.26);
-      themeGearGroup.add(capBrim);
+      // Arctic Frost -> Polar Bear (chunky snowy bear body, round bear ears, snout + black button nose, cozy scarf!)
+      const bearFur = new THREE.MeshStandardMaterial({
+        color: '#f8fafc',
+        emissive: '#bae6fd',
+        emissiveIntensity: 0.14,
+        roughness: 0.82,
+      });
+      const earInMat = new THREE.MeshStandardMaterial({ color: '#93c5fd', roughness: 0.7 });
+      const darkMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+
+      // Chunky polar bear legs & paws
+      const legGeo = new THREE.CylinderGeometry(0.18, 0.2, 0.58, 10);
+      for (const sx of [-0.28, 0.28]) {
+        const leg = new THREE.Mesh(legGeo, bearFur);
+        leg.position.set(sx, 0.34, 0.04);
+        root.add(leg);
+      }
+
+      // Chunky bear torso + round stubby bear tail
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.58, 14, 12), bearFur);
+      torso.position.set(0, 0.98, 0);
+      torso.scale.set(1.06, 1.24, 0.94);
+      const bearTail = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), bearFur);
+      bearTail.position.set(0, 0.74, -0.56);
+      root.add(torso, bearTail);
+
+      // Stubby polar bear arms
+      const armGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.62, 10);
+      for (const sx of [-0.62, 0.62]) {
+        const arm = new THREE.Mesh(armGeo, bearFur);
+        arm.position.set(sx, 1.12, 0.08);
+        arm.rotation.z = sx < 0 ? 0.34 : -0.34;
+        root.add(arm);
+      }
+
+      // Cozy player-accent winter scarf around neck!
+      const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.13, 8, 16), matJacket);
+      scarfRing.rotation.x = Math.PI / 2;
+      scarfRing.position.set(0, 1.54, 0.02);
+      const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.54, 0.09), matJacket);
+      scarfTail.position.set(0.24, 1.28, 0.42);
+      scarfTail.rotation.z = 0.16;
+      root.add(scarfRing, scarfTail);
+
+      // Big round polar bear head, muzzle, black button nose, friendly eyes & round bear ears
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 14), bearFur);
+      head.position.set(0, 1.94, 0.06);
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), bearFur);
+      muzzle.position.set(0, 1.84, 0.48);
+      muzzle.scale.set(1.15, 0.88, 1.05);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), darkMat);
+      nose.position.set(0, 1.9, 0.68);
+      nose.scale.set(1.25, 0.85, 0.9);
+      root.add(head, muzzle, nose);
+
+      const eyeGeo = new THREE.SphereGeometry(0.065, 8, 8);
+      const earGeo = new THREE.SphereGeometry(0.17, 10, 8);
+      const earInGeo = new THREE.SphereGeometry(0.09, 8, 8);
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(eyeGeo, darkMat);
+        eye.position.set(sx * 0.18, 2.02, 0.46);
+        const ear = new THREE.Mesh(earGeo, bearFur);
+        ear.position.set(sx * 0.36, 2.34, 0.02);
+        const earIn = new THREE.Mesh(earInGeo, earInMat);
+        earIn.position.set(sx * 0.36, 2.34, 0.12);
+        root.add(eye, ear, earIn);
+      }
     }
 
-    themeGearGroup.traverse((obj) => {
+    root.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
     });
+    return root;
+  }
+
+  _applyCharacterTheme(piece, themeId) {
+    if (!piece || !piece.userData || !piece.userData.humanGroup || !piece.userData.animalGroup) {
+      return;
+    }
+    const id = BACKGROUND_THEMES[themeId] ? themeId : 'default';
+    const { humanGroup, animalGroup, matJacket } = piece.userData;
+
+    while (animalGroup.children.length > 0) {
+      animalGroup.remove(animalGroup.children.pop());
+    }
+
+    if (id === 'default') {
+      // Default style: hatless human explorer with fresh swept hairstyle!
+      humanGroup.visible = true;
+      animalGroup.visible = false;
+    } else {
+      // All 5 themed styles: unique 3D animal matching the background style!
+      humanGroup.visible = false;
+      animalGroup.visible = true;
+      animalGroup.add(this._buildThemedAnimalModel(id, matJacket));
+    }
   }
 
   _createCharacterPiece({
@@ -2043,21 +2301,23 @@ export class HoneycombScene {
       return pivot;
     }
 
+    const humanGroup = new THREE.Group();
+
     const leftLegPivot = makeLeg(-0.2);
     const rightLegPivot = makeLeg(0.2);
-    bodyGroup.add(leftLegPivot, rightLegPivot);
+    humanGroup.add(leftLegPivot, rightLegPivot);
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.86, 0.44), matJacket);
     torso.position.y = 1.35;
-    bodyGroup.add(torso);
+    humanGroup.add(torso);
 
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.24), matPack);
     pack.position.set(0, 1.38, -0.32);
-    bodyGroup.add(pack);
+    humanGroup.add(pack);
 
     const packStrip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.04), matPackStrip);
     packStrip.position.set(0, 1.44, -0.44);
-    bodyGroup.add(packStrip);
+    humanGroup.add(packStrip);
 
     function makeArm(sideX) {
       const pivot = new THREE.Group();
@@ -2076,36 +2336,66 @@ export class HoneycombScene {
 
     const leftArmPivot = makeArm(-0.52);
     const rightArmPivot = makeArm(0.52);
-    bodyGroup.add(leftArmPivot, rightArmPivot);
+    humanGroup.add(leftArmPivot, rightArmPivot);
 
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 10), matSkin);
     neck.position.y = 1.84;
-    bodyGroup.add(neck);
+    humanGroup.add(neck);
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), matSkin);
     head.position.y = 2.18;
-    bodyGroup.add(head);
+    humanGroup.add(head);
 
-    const hairTop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    // Stylish hatless layered swept hairstyle (no cap/hat!)
+    const hairCrown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.375, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
       matHair
     );
-    hairTop.position.set(0, 2.21, -0.02);
-    bodyGroup.add(hairTop);
+    hairCrown.position.set(0, 2.22, -0.04);
+    humanGroup.add(hairCrown);
 
-    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.26), matHair);
-    hairBack.position.set(0, 2.12, -0.22);
-    bodyGroup.add(hairBack);
+    // Swept side-part bangs across forehead
+    const bangMain = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.24), matHair);
+    bangMain.position.set(0.06, 2.42, 0.22);
+    bangMain.rotation.z = -0.18;
+    bangMain.rotation.x = 0.22;
+    humanGroup.add(bangMain);
+
+    // Layered styled hair tufts on top
+    const tuftGeo = new THREE.ConeGeometry(0.15, 0.34, 5);
+    const tuftSpecs = [
+      { x: -0.14, y: 2.58, z: 0.08, rx: 0.32, rz: 0.26 },
+      { x: 0.06, y: 2.63, z: 0.0, rx: -0.15, rz: -0.14 },
+      { x: 0.2, y: 2.55, z: -0.06, rx: -0.25, rz: -0.34 },
+    ];
+    for (const t of tuftSpecs) {
+      const tuft = new THREE.Mesh(tuftGeo, matHair);
+      tuft.position.set(t.x, t.y, t.z);
+      tuft.rotation.set(t.rx, 0, t.rz);
+      humanGroup.add(tuft);
+    }
+
+    // Sculpted side locks & tapered back hair
+    for (const sx of [-0.34, 0.34]) {
+      const sideLock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.32, 0.34), matHair);
+      sideLock.position.set(sx, 2.2, -0.06);
+      humanGroup.add(sideLock);
+    }
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.24), matHair);
+    hairBack.position.set(0, 2.12, -0.24);
+    humanGroup.add(hairBack);
 
     const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
     const leftEye = new THREE.Mesh(eyeGeo, matEye);
     leftEye.position.set(-0.12, 2.19, 0.33);
     const rightEye = new THREE.Mesh(eyeGeo, matEye);
     rightEye.position.set(0.12, 2.19, 0.33);
-    bodyGroup.add(leftEye, rightEye);
+    humanGroup.add(leftEye, rightEye);
 
-    const themeGearGroup = new THREE.Group();
-    bodyGroup.add(themeGearGroup);
+    const animalGroup = new THREE.Group();
+    animalGroup.visible = false;
+
+    bodyGroup.add(humanGroup, animalGroup);
 
     bodyGroup.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
@@ -2113,12 +2403,9 @@ export class HoneycombScene {
     group.add(bodyGroup);
     group.userData = {
       bodyGroup,
+      humanGroup,
+      animalGroup,
       baseScale: PLAYER_SCALE,
-      themeGearGroup,
-      hairTop,
-      hairBack,
-      pack,
-      packStrip,
       halo,
       innerRim,
       leftArmPivot,
@@ -2153,9 +2440,6 @@ export class HoneycombScene {
       matSkin.emissive.set(skinColor);
     }
     if (hairColor) matHair.color.set(hairColor);
-    if (this.activeThemeId === 'default' && jacketColor) {
-      this._applyCharacterTheme(piece, this.activeThemeId);
-    }
   }
 
   resize() {
@@ -2177,7 +2461,6 @@ export class HoneycombScene {
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.teleportRings = [];
-    this.jumpPuffs = [];
     this.hoveredKey = null;
     this.hoverRing = null;
     this.fxLight.intensity = 0;
@@ -2246,7 +2529,6 @@ export class HoneycombScene {
         jumpProgress: 0,
         jumpHeight: 0,
         hopParity: 1,
-        landBounce: 0,
         alive: true,
       };
       this.remotePlayers.set(peerId, entry);
@@ -2775,12 +3057,44 @@ export class HoneycombScene {
     return Math.max(54, Math.min(220, Math.max(distW, distH)));
   }
 
+  setMenuShowcase(active, { instant = false } = {}) {
+    this.menuShowcaseActive = Boolean(active);
+    if (this.board) {
+      this.defaultCamDistance = this._computeFitDistance(this.board.radius);
+    }
+    if (this.menuShowcaseActive) {
+      this._cameraTransitioning = false;
+      this.camTargetDesired.set(0, 0, 0);
+      this.camPolarDesired = Math.PI / 4; // Crisp 45-degree 3D angle!
+      this.camDistanceDesired = this.defaultCamDistance * 0.84;
+      if (instant) {
+        this.camPolar = this.camPolarDesired;
+        this.camDistance = this.camDistanceDesired;
+        this.camTarget.copy(this.camTargetDesired);
+      }
+    } else {
+      this.resetCamera({ instant });
+    }
+  }
+
   resetCamera({ instant = false, focusPos = null } = {}) {
     if (this.board) {
       this.defaultCamDistance = this._computeFitDistance(this.board.radius);
     }
-    this.camAzimuth = 0;
-    this.camPolar = 0.08;
+    if (this.menuShowcaseActive) {
+      this.camTargetDesired.set(0, 0, 0);
+      this.camPolarDesired = Math.PI / 4;
+      this.camDistanceDesired = this.defaultCamDistance * 0.84;
+      if (instant) {
+        this.camPolar = this.camPolarDesired;
+        this.camDistance = this.camDistanceDesired;
+        this.camTarget.copy(this.camTargetDesired);
+      }
+      return;
+    }
+
+    this.camAzimuthDesired = 0;
+    this.camPolarDesired = 0.08;
     this.camDistanceDesired = this.defaultCamDistance;
     if (focusPos) {
       this.camTargetDesired.set(focusPos.x, 0, focusPos.z);
@@ -2788,12 +3102,19 @@ export class HoneycombScene {
       this.camTargetDesired.set(0, 0, 0);
     }
     if (instant) {
+      this._cameraTransitioning = false;
+      this.camAzimuth = 0;
+      this.camPolar = 0.08;
       this.camDistance = this.camDistanceDesired;
       this.camTarget.copy(this.camTargetDesired);
+    } else {
+      this._cameraTransitioning = true;
     }
   }
 
   orbitCamera(deltaAzimuth, deltaPolar) {
+    if (this.menuShowcaseActive) return;
+    this._cameraTransitioning = false;
     this.camAzimuth += deltaAzimuth;
     this.camPolar = Math.max(0.04, Math.min(1.12, this.camPolar + deltaPolar));
   }
@@ -3074,68 +3395,7 @@ export class HoneycombScene {
     }
   }
 
-  triggerJumpTakeoff(x, z, y = 0.14) {
-    const accent = this.character?.userData?.matJacket?.color?.getStyle() || '#38bdf8';
-    const ringGeo = new THREE.RingGeometry(0.55, 0.9, 18);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: accent,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(ringGeo, ringMat);
-    mesh.position.set(x, y, z);
-    this.boardGroup.add(mesh);
-    this.teleportRings.push({ mesh, life: 0.55 });
-  }
-
-  triggerJumpLanding(x, z, y = 0.14, { isPlayer = true, accentColor = null } = {}) {
-    if (isPlayer) {
-      this.characterLandBounce = 1.0;
-    }
-    const accent =
-      accentColor || this.character?.userData?.matJacket?.color?.getStyle() || '#38bdf8';
-
-    // Crisp mini landing ripple ring
-    const ringGeo = new THREE.RingGeometry(0.7, 1.12, 20);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: '#f8fafc',
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.set(x, y, z);
-    this.boardGroup.add(ring);
-    this.teleportRings.push({ mesh: ring, life: 0.65 });
-
-    // 6 tiny glowing hop puffs popping outward from the boots!
-    const puffGeo = new THREE.OctahedronGeometry(0.18, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.3;
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? accent : '#f8fafc',
-        transparent: true,
-        opacity: 0.9,
-      });
-      const puff = new THREE.Mesh(puffGeo, mat);
-      puff.position.set(x + Math.cos(a) * 0.55, y + 0.12, z + Math.sin(a) * 0.55);
-      this.boardGroup.add(puff);
-      this.jumpPuffs.push({
-        mesh: puff,
-        vx: Math.cos(a) * (2.6 + Math.random() * 1.4),
-        vy: 1.8 + Math.random() * 1.4,
-        vz: Math.sin(a) * (2.6 + Math.random() * 1.4),
-        life: 1.0,
-      });
-    }
-  }
-
-  _animateHumanPiece(piece, jumpHeight, elapsed, isJumping, jumpProgress, hopParity, landBounce = 0) {
+  _syncCharacterPose(piece, jumpHeight) {
     if (!piece || !piece.visible || !piece.userData) return;
     const {
       bodyGroup,
@@ -3147,111 +3407,31 @@ export class HoneycombScene {
       leftLegPivot,
       rightLegPivot,
     } = piece.userData;
-    const baseHaloOpacity = 0.86;
 
-    if (isJumping) {
-      const arc = Math.sin(jumpProgress * Math.PI);
-      bodyGroup.position.y = jumpHeight;
-      bodyGroup.rotation.x = arc * 0.3;
-      bodyGroup.rotation.z = Math.sin(jumpProgress * Math.PI * 2) * 0.14 * hopParity;
+    bodyGroup.position.y = jumpHeight;
+    bodyGroup.rotation.set(0, 0, 0);
+    bodyGroup.scale.setScalar(baseScale);
 
-      // Snappy stretch on takeoff & tuck at jump apex!
-      const stretchY = jumpProgress < 0.25 ? 1 + (0.25 - jumpProgress) * 0.72 : 1 + arc * 0.08;
-      const squashXZ = 1 / Math.sqrt(stretchY);
-      bodyGroup.scale.set(baseScale * squashXZ, baseScale * stretchY, baseScale * squashXZ);
+    if (leftArmPivot) leftArmPivot.rotation.set(0, 0, -0.06);
+    if (rightArmPivot) rightArmPivot.rotation.set(0, 0, 0.06);
+    if (leftLegPivot) leftLegPivot.rotation.set(0, 0, 0);
+    if (rightLegPivot) rightLegPivot.rotation.set(0, 0, 0);
 
-      leftArmPivot.rotation.x = -arc * 1.55 * hopParity - arc * 0.5;
-      rightArmPivot.rotation.x = arc * 1.35 * hopParity - arc * 0.5;
-      leftArmPivot.rotation.z = -arc * 0.36;
-      rightArmPivot.rotation.z = arc * 0.36;
-
-      leftLegPivot.rotation.x = -arc * 1.1 * hopParity;
-      rightLegPivot.rotation.x = arc * 1.1 * hopParity;
-
-      const heightFactor = Math.max(0.35, 1 - jumpHeight * 0.14);
-      halo.scale.set(heightFactor, heightFactor, 1);
-      halo.material.opacity = baseHaloOpacity * heightFactor;
-      if (innerRim) {
-        innerRim.scale.set(heightFactor, heightFactor, 1);
-        innerRim.material.opacity = 0.92 * heightFactor;
-      }
-    } else {
-      const breathe = Math.sin(elapsed * 2.8);
-      bodyGroup.position.y = Math.max(0, breathe) * 0.05;
-      bodyGroup.rotation.x = 0;
-      bodyGroup.rotation.z = 0;
-
-      // Elastic squash-and-rebound landing bounce after each hex-to-hex hop!
-      if (landBounce > 0.001) {
-        const wave = Math.sin(landBounce * Math.PI * 1.5) * landBounce;
-        const sy = Math.max(0.76, 1 - wave * 0.24);
-        const sxz = 1 / Math.sqrt(sy);
-        bodyGroup.scale.set(baseScale * sxz, baseScale * sy, baseScale * sxz);
-      } else {
-        bodyGroup.scale.setScalar(baseScale);
-      }
-
-      leftArmPivot.rotation.x = breathe * 0.06;
-      rightArmPivot.rotation.x = -breathe * 0.06;
-      leftArmPivot.rotation.z = -0.08;
-      rightArmPivot.rotation.z = 0.08;
-      leftLegPivot.rotation.x = 0;
-      rightLegPivot.rotation.x = 0;
-
-      const haloScale = 1 + Math.sin(elapsed * 3.5) * 0.07;
-      halo.scale.set(haloScale, haloScale, 1);
-      halo.material.opacity = baseHaloOpacity;
-      if (innerRim) {
-        innerRim.scale.set(haloScale, haloScale, 1);
-        innerRim.material.opacity = 0.92;
-      }
+    halo.scale.set(1, 1, 1);
+    halo.material.opacity = 0.86;
+    if (innerRim) {
+      innerRim.scale.set(1, 1, 1);
+      innerRim.material.opacity = 0.92;
     }
   }
 
-  update(
-    dt,
-    elapsed,
-    isJumping = false,
-    jumpProgress = 0,
-    hopParity = 1,
-    rivalJumping = false,
-    rivalJumpProgress = 0,
-    rivalHopParity = 1
-  ) {
-    if (this.characterLandBounce > 0) {
-      this.characterLandBounce = Math.max(0, this.characterLandBounce - dt * 3.8);
-    }
-    if (this.rivalLandBounce > 0) {
-      this.rivalLandBounce = Math.max(0, this.rivalLandBounce - dt * 3.8);
-    }
+  update(dt, elapsed) {
+    this._syncCharacterPose(this.character, this.characterJumpHeight);
+    this._syncCharacterPose(this.rivalCharacter, this.rivalJumpHeight);
 
-    this._animateHumanPiece(
-      this.character,
-      this.characterJumpHeight,
-      elapsed,
-      isJumping,
-      jumpProgress,
-      hopParity,
-      this.characterLandBounce
-    );
-    this._animateHumanPiece(
-      this.rivalCharacter,
-      this.rivalJumpHeight,
-      elapsed + 1.2,
-      rivalJumping,
-      rivalJumpProgress,
-      rivalHopParity,
-      this.rivalLandBounce
-    );
-
-    // Animate all live remote player pieces (Crossfire Duel mode)
-    let remoteIdx = 0;
+    // Update all live remote player pieces (Crossfire Duel mode)
     for (const entry of this.remotePlayers.values()) {
-      remoteIdx++;
       if (!entry.group.visible) continue;
-      if (entry.landBounce > 0) {
-        entry.landBounce = Math.max(0, entry.landBounce - dt * 3.8);
-      }
 
       if (entry.isJumping) {
         entry.jumpProgress += dt * 3.4;
@@ -3267,16 +3447,11 @@ export class HoneycombScene {
           entry.isJumping = false;
           entry.jumpProgress = 0;
           entry.jumpHeight = 0;
-          entry.landBounce = 1.0;
           const landY = this._cellSurfaceY(entry.cellKey);
           entry.toPos.y = landY;
           entry.pos.copy(entry.toPos);
           entry.group.position.copy(entry.pos);
           entry.group.rotation.y = entry.yaw;
-          this.triggerJumpLanding(entry.pos.x, entry.pos.z, landY + 0.14, {
-            isPlayer: false,
-            accentColor: entry.jacketColor,
-          });
         } else {
           const t = entry.jumpProgress;
           const smooth = t * t * (3 - 2 * t);
@@ -3294,34 +3469,7 @@ export class HoneycombScene {
         entry.group.position.y = entry.pos.y;
       }
 
-      this._animateHumanPiece(
-        entry.group,
-        entry.jumpHeight,
-        elapsed + remoteIdx * 0.9,
-        entry.isJumping,
-        entry.jumpProgress,
-        entry.hopParity,
-        entry.landBounce
-      );
-    }
-
-    // Animate tiny hex-to-hex jump dust puffs
-    for (let i = this.jumpPuffs.length - 1; i >= 0; i--) {
-      const p = this.jumpPuffs[i];
-      p.vy -= 7.5 * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.12, p.mesh.position.y + p.vy * dt);
-      p.mesh.position.z += p.vz * dt;
-      p.mesh.rotation.x += dt * 5;
-      p.mesh.rotation.y += dt * 6;
-      p.life -= dt * 2.8;
-      const s = Math.max(0.01, p.life);
-      p.mesh.scale.setScalar(s);
-      p.mesh.material.opacity = Math.max(0, p.life * 0.9);
-      if (p.life <= 0) {
-        this.boardGroup.remove(p.mesh);
-        this.jumpPuffs.splice(i, 1);
-      }
+      this._syncCharacterPose(entry.group, entry.jumpHeight);
     }
 
     // Animate active detailed background environment
@@ -3400,8 +3548,25 @@ export class HoneycombScene {
       }
     }
 
-    // Smooth camera interpolation
-    const damp = Math.min(1, dt * 10);
+    // Smooth camera interpolation + 45-degree slow-orbit Start menu 3D showcase
+    const damp = Math.min(1, dt * 8);
+    if (this.menuShowcaseActive) {
+      this.camAzimuth += dt * 0.22;
+      this.camPolar += (Math.PI / 4 - this.camPolar) * damp;
+      this.camDistanceDesired = this.defaultCamDistance * 0.84;
+      this.camTargetDesired.set(0, 0, 0);
+    } else if (this._cameraTransitioning) {
+      let azDiff = this.camAzimuthDesired - this.camAzimuth;
+      while (azDiff > Math.PI) azDiff -= Math.PI * 2;
+      while (azDiff < -Math.PI) azDiff += Math.PI * 2;
+      this.camAzimuth += azDiff * damp;
+      this.camPolar += (this.camPolarDesired - this.camPolar) * damp;
+      if (Math.abs(azDiff) < 0.002 && Math.abs(this.camPolarDesired - this.camPolar) < 0.002) {
+        this.camAzimuth = this.camAzimuthDesired;
+        this.camPolar = this.camPolarDesired;
+        this._cameraTransitioning = false;
+      }
+    }
     this.camDistance += (this.camDistanceDesired - this.camDistance) * damp;
     this.camTarget.lerp(this.camTargetDesired, damp);
 

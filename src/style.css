@@ -1681,6 +1681,25 @@ kbd {
   padding: 20px;
 }
 
+.modal-start-showcase {
+  background: rgba(4, 7, 15, 0.22);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+}
+
+.modal-start-showcase .modal-card {
+  background: linear-gradient(165deg, rgba(13, 21, 38, 0.84), rgba(7, 12, 24, 0.88));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+body.in-start-menu #hud-left,
+body.in-start-menu #hud-right,
+body.in-start-menu #bottom-hud {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .modal-card {
   width: min(510px, 100%);
   background: linear-gradient(165deg, rgba(16, 24, 42, 0.97), rgba(9, 14, 26, 0.98));
