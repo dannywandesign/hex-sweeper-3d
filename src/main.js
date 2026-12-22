@@ -59,7 +59,11 @@ function setAvatarBadge(el, icon, borderColor, glow = true) {
 const viewport = document.getElementById('viewport');
 const diffSelect = document.getElementById('difficulty-select');
 const btnNew = document.getElementById('btn-new');
-const btnPlay = document.getElementById('btn-play');
+const btnStartSolo = document.getElementById('btn-start-solo');
+const btnStartMultiplayer = document.getElementById('btn-start-multiplayer');
+const btnStartAi = document.getElementById('btn-start-ai');
+const startNameInput = document.getElementById('start-name-input');
+const startNameCountEl = document.getElementById('start-name-count');
 const btnProfile = document.getElementById('btn-profile');
 const btnRace = document.getElementById('btn-race');
 const btnRecenter = document.getElementById('btn-recenter');
@@ -296,10 +300,17 @@ function getMyDistanceToExit() {
 }
 
 function updateProfileNameCounter(currentVal) {
-  if (!profileNameCountEl) return;
   const len = String(currentVal ?? '').length;
-  profileNameCountEl.textContent = `${len} / ${MAX_DISPLAY_NAME_LENGTH}`;
-  profileNameCountEl.classList.toggle('at-limit', len >= MAX_DISPLAY_NAME_LENGTH);
+  const text = `${len} / ${MAX_DISPLAY_NAME_LENGTH}`;
+  const atLim = len >= MAX_DISPLAY_NAME_LENGTH;
+  if (profileNameCountEl) {
+    profileNameCountEl.textContent = text;
+    profileNameCountEl.classList.toggle('at-limit', atLim);
+  }
+  if (startNameCountEl) {
+    startNameCountEl.textContent = text;
+    startNameCountEl.classList.toggle('at-limit', atLim);
+  }
 }
 
 function applyProfileToUIAndScene() {
@@ -310,9 +321,16 @@ function applyProfileToUIAndScene() {
 
   if (document.activeElement !== profileNameInput) {
     profileNameInput.value = displayName;
-    updateProfileNameCounter(displayName);
-  } else {
+  }
+  if (startNameInput && document.activeElement !== startNameInput) {
+    startNameInput.value = displayName;
+  }
+  if (document.activeElement === profileNameInput) {
     updateProfileNameCounter(profileNameInput.value);
+  } else if (startNameInput && document.activeElement === startNameInput) {
+    updateProfileNameCounter(startNameInput.value);
+  } else {
+    updateProfileNameCounter(displayName);
   }
 
   iconPickBtns.forEach((b) => b.classList.toggle('active', b.dataset.icon === icon));
@@ -2144,6 +2162,7 @@ function beginNextMoveStep() {
 
   hopParity *= -1;
   sfx.playJump();
+  scene3d.triggerJumpTakeoff(fromPos.x, fromPos.z);
 
   if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
     raceSession.send({ type: 'step', fromKey: currentRoomKey, toKey: nextKey });
@@ -2246,6 +2265,7 @@ function completeMoveStep(seg) {
     }
 
     revealSafeRoom(currentRoomKey);
+    scene3d.triggerJumpLanding(piecePos.x, piecePos.z);
     syncAllVisuals();
 
     if (currentRoomKey === board.goalKey) {
@@ -2267,6 +2287,8 @@ function completeMoveStep(seg) {
       }
       return;
     }
+  } else {
+    scene3d.triggerJumpLanding(piecePos.x, piecePos.z);
   }
 
   syncAllVisuals();
@@ -2856,9 +2878,52 @@ function openProfileModal() {
 
 // --- Event Listeners ---
 
-btnPlay.addEventListener('click', () => {
+function commitStartUsername() {
+  if (!startNameInput) return;
+  playerProfile.name = normalizeDisplayName(startNameInput.value, DEFAULT_DISPLAY_NAME);
+  startNameInput.value = playerProfile.name;
+  saveProfile();
+  applyProfileToUIAndScene();
+}
+
+if (startNameInput) {
+  startNameInput.addEventListener('input', () => {
+    if (startNameInput.value.length > MAX_DISPLAY_NAME_LENGTH) {
+      startNameInput.value = startNameInput.value.slice(0, MAX_DISPLAY_NAME_LENGTH);
+    }
+    updateProfileNameCounter(startNameInput.value);
+    playerProfile.name = normalizeDisplayName(startNameInput.value, DEFAULT_DISPLAY_NAME);
+    saveProfile();
+    applyProfileToUIAndScene();
+  });
+
+  startNameInput.addEventListener('blur', () => {
+    commitStartUsername();
+  });
+
+  startNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitStartUsername();
+      startNameInput.blur();
+    }
+  });
+}
+
+btnStartSolo.addEventListener('click', () => {
+  commitStartUsername();
   startedModalOpen = false;
   overlayStart.classList.add('hidden');
+});
+
+btnStartMultiplayer.addEventListener('click', () => {
+  commitStartUsername();
+  openRaceLobby('local');
+});
+
+btnStartAi.addEventListener('click', () => {
+  commitStartUsername();
+  openRaceLobby('ai');
 });
 
 btnProfile.addEventListener('click', () => openProfileModal());

@@ -134,21 +134,49 @@
       </button>
     </div>
 
-    <!-- Start Overlay (badge removed as requested) -->
+    <!-- Start Overlay: Username + Solo / Multiplayer / VS AI -->
     <div id="overlay-start" class="modal-backdrop">
       <div class="modal-card">
         <h2>Hex Sweeper 3D</h2>
         <p class="modal-desc">
           Guide your explorer from <strong>START</strong> to <strong>EXIT</strong>
-          by jumping room to room across the honeycomb — solo, vs AI, or racing a friend live.
+          by jumping room to room across the honeycomb — solo, vs AI, or live multiplayer.
         </p>
         <ul class="rules-list">
           <li><strong>Point &amp; Click to Jump:</strong> Click any explored room or adjacent <strong class="c-cyan">?</strong> chamber to jump your piece there over the walls.</li>
           <li><strong>6 Walls = 6 Neighbors:</strong> Each revealed room's number tells you how many directly adjacent rooms contain a bomb.</li>
           <li><strong>Flag Bomb Rooms:</strong> Right-click or press <kbd>A</kbd> while hovering any sealed <strong class="c-cyan">?</strong> room to lock it with a red 3D bomb flag.</li>
         </ul>
-        <div class="modal-actions">
-          <button id="btn-play" class="btn btn-primary btn-lg">Play</button>
+
+        <div class="profile-section start-name-section">
+          <div class="field-label-row">
+            <label class="field-label" for="start-name-input">Username <span class="label-hint">(editable in Profile)</span></label>
+            <span id="start-name-count" class="name-char-count">6 / 12</span>
+          </div>
+          <input
+            id="start-name-input"
+            type="text"
+            class="profile-name-input"
+            maxlength="12"
+            placeholder="Enter username (max 12 chars)"
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="start-mode-grid">
+          <button id="btn-start-solo" class="btn btn-primary btn-lg start-mode-btn" type="button">
+            <span>🧭</span>
+            <span>Solo</span>
+          </button>
+          <button id="btn-start-multiplayer" class="btn btn-race btn-lg start-mode-btn" type="button">
+            <span>⚔️</span>
+            <span>Multiplayer</span>
+          </button>
+          <button id="btn-start-ai" class="btn btn-ai-launch btn-lg start-mode-btn" type="button">
+            <span>🤖</span>
+            <span>VS AI</span>
+          </button>
         </div>
       </div>
     </div>

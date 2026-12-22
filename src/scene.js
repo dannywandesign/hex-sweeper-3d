@@ -508,9 +508,9 @@ function makeHexFloorTexture(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (sideOffset) {
-      // Smaller clue tucked cleanly inside the left side of the hex so the player in the middle never blocks it
-      ctx.font = '900 126px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(text, cx - 124, cy + 4);
+      // Smaller clue tucked cleanly inside the left side of the hex so the larger player in the middle never blocks it
+      ctx.font = '900 118px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(text, cx - 140, cy + 4);
     } else {
       const mainSize = text.length > 2 ? 108 : 235;
       ctx.font = `900 ${mainSize}px "Segoe UI", system-ui, sans-serif`;
@@ -710,6 +710,7 @@ export class HoneycombScene {
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.teleportRings = [];
+    this.jumpPuffs = [];
     this.shakeTime = 0;
     this.shakeIntensity = 0;
 
@@ -719,21 +720,25 @@ export class HoneycombScene {
       jacketColor: '#0ea5e9',
       skinColor: '#f5cba7',
       hairColor: '#1e293b',
+      themeId: this.activeThemeId,
     });
     this.characterPos = new THREE.Vector3(0, 0, 0);
     this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
+    this.characterLandBounce = 0;
 
     // Rival human character for Multiplayer & VS AI Race mode
     this.rivalCharacter = this._createCharacterPiece({
       jacketColor: '#f43f5e',
       skinColor: '#f5cba7',
       hairColor: '#1e293b',
+      themeId: this.activeThemeId,
     });
     this.rivalCharacter.visible = false;
     this.rivalPos = new THREE.Vector3(0, 0, 0);
     this.rivalJumpHeight = 0;
     this.rivalYaw = Math.PI / 2;
+    this.rivalLandBounce = 0;
 
     // Live visible multiplayer remote player pieces (used in Crossfire Duel mode, up to 5 opponents!)
     this.remotePlayers = new Map();
@@ -1430,7 +1435,15 @@ export class HoneycombScene {
     }
     floorTextures.set('start', makeHexFloorTexture('START', '', '#34d399', '#07211a'));
     floorTextures.set('goal', makeHexFloorTexture('EXIT', '', '#fbbf24', '#261a05'));
-    floorTextures.set('bomb', makeHexFloorTexture('✹', '', '#ef4444', '#2c090e'));
+    const bombThemeBadge = {
+      default: ['#ef4444', '✹'],
+      space: ['#a855f7', '✦'],
+      indigo: ['#f43f5e', '❖'],
+      emerald: ['#84cc16', '✹'],
+      volcanic: ['#f97316', '✹'],
+      arctic: ['#38bdf8', '❄'],
+    }[id] || ['#ef4444', '✹'];
+    floorTextures.set('bomb', makeHexFloorTexture(bombThemeBadge[1], '', bombThemeBadge[0], '#2c090e'));
 
     const lidTextures = {
       hidden: makeLidTexture('hidden', boardStyle),
@@ -1492,28 +1505,450 @@ export class HoneycombScene {
       this.bgThemeGroups.get(id).visible = true;
     }
 
+    // Update themed 3D player character outfit & all 3D room bomb models to match the active background style!
+    this._applyCharacterTheme(this.character, id);
+    this._applyCharacterTheme(this.rivalCharacter, id);
+    for (const entry of this.remotePlayers.values()) {
+      this._applyCharacterTheme(entry.group, id);
+    }
+    this._rebuildRoomBombsForTheme(id);
+
     // Re-sync existing board rooms, lids, and rims immediately so style changes appear live!
     if (this.board && this._lastSyncState) {
       this.syncState(this._lastSyncState);
     }
   }
 
+  _buildThemedBombVisual(themeId) {
+    const id = BACKGROUND_THEMES[themeId] ? themeId : 'default';
+    const root = new THREE.Group();
+
+    if (id === 'space') {
+      // Deep Space: Glowing violet-blue plasma singularity core with two crossed spinning energy rings
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.68, 1),
+        new THREE.MeshStandardMaterial({
+          color: '#7c3aed',
+          emissive: '#c084fc',
+          emissiveIntensity: 1.5,
+          roughness: 0.2,
+          metalness: 0.65,
+        })
+      );
+      const ringMatA = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      const ringMatB = new THREE.MeshBasicMaterial({ color: '#f43f5e' });
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.09, 8, 24), ringMatA);
+      ringA.rotation.x = Math.PI / 3;
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 24), ringMatB);
+      ringB.rotation.y = Math.PI / 3;
+      ringB.rotation.x = -Math.PI / 4;
+      root.add(core, ringA, ringB);
+    } else if (id === 'indigo') {
+      // Cyber Grid: Rotating neon magenta wireframe glitch cube with glowing crimson core
+      const inner = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.62, 0),
+        new THREE.MeshStandardMaterial({
+          color: '#f43f5e',
+          emissive: '#fb7185',
+          emissiveIntensity: 1.6,
+          roughness: 0.2,
+          metalness: 0.7,
+        })
+      );
+      const outerCage = new THREE.Mesh(
+        new THREE.BoxGeometry(1.38, 1.38, 1.38),
+        new THREE.MeshBasicMaterial({
+          color: '#d946ef',
+          wireframe: true,
+        })
+      );
+      outerCage.rotation.set(0.55, 0.75, 0.3);
+      const scanRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.05, 0.06, 6, 6),
+        new THREE.MeshBasicMaterial({ color: '#22d3ee' })
+      );
+      scanRing.rotation.x = Math.PI / 2;
+      root.add(inner, outerCage, scanRing);
+    } else if (id === 'emerald') {
+      // Emerald Aurora: Bioluminescent toxic spore pod with glowing radial tendrils
+      const bulb = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.76, 0),
+        new THREE.MeshStandardMaterial({
+          color: '#65a30d',
+          emissive: '#a3e635',
+          emissiveIntensity: 1.15,
+          roughness: 0.45,
+          metalness: 0.2,
+          flatShading: true,
+        })
+      );
+      const spikeGeo = new THREE.ConeGeometry(0.18, 0.72, 5);
+      const spikeMat = new THREE.MeshStandardMaterial({
+        color: '#ef4444',
+        emissive: '#dc2626',
+        emissiveIntensity: 1.1,
+        roughness: 0.4,
+      });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.set(Math.cos(a) * 0.85, 0.05, Math.sin(a) * 0.85);
+        sp.rotation.z = -Math.PI / 2;
+        sp.rotation.y = -a;
+        root.add(sp);
+      }
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), spikeMat);
+      cap.position.y = 0.76;
+      root.add(bulb, cap);
+    } else if (id === 'volcanic') {
+      // Volcanic Dusk: Jagged cracked obsidian magma boulder glowing molten orange-red
+      const rock = new THREE.Mesh(
+        createCraggyRockGeometry(0.92, 1, 0.34, 42.1),
+        new THREE.MeshStandardMaterial({
+          color: '#2a0c0a',
+          emissive: '#f97316',
+          emissiveIntensity: 1.35,
+          roughness: 0.85,
+          metalness: 0.15,
+          flatShading: true,
+        })
+      );
+      const emberMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+      const emberGeo = new THREE.OctahedronGeometry(0.2, 0);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const sh = new THREE.Mesh(emberGeo, emberMat);
+        sh.position.set(Math.cos(a) * 1.12, 0.25 - i * 0.2, Math.sin(a) * 1.12);
+        root.add(sh);
+      }
+      root.add(rock);
+    } else if (id === 'arctic') {
+      // Arctic Frost: Razor-sharp 6-pointed crystalline cryo frost mine with glowing red-cyan core
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.58, 0),
+        new THREE.MeshStandardMaterial({
+          color: '#ef4444',
+          emissive: '#f43f5e',
+          emissiveIntensity: 1.4,
+          roughness: 0.2,
+          metalness: 0.3,
+        })
+      );
+      const iceMat = new THREE.MeshStandardMaterial({
+        color: '#bae6fd',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.85,
+        roughness: 0.18,
+        metalness: 0.35,
+        flatShading: true,
+      });
+      const crystalGeo = new THREE.ConeGeometry(0.24, 1.15, 4);
+      const dirs = [
+        [1, 0, 0, 0, 0, -Math.PI / 2],
+        [-1, 0, 0, 0, 0, Math.PI / 2],
+        [0, 0, 1, Math.PI / 2, 0, 0],
+        [0, 0, -1, -Math.PI / 2, 0, 0],
+        [0, 1, 0, 0, 0, 0],
+        [0, -1, 0, Math.PI, 0, 0],
+      ];
+      for (const [dx, dy, dz, rx, ry, rz] of dirs) {
+        const c = new THREE.Mesh(crystalGeo, iceMat);
+        c.position.set(dx * 0.68, dy * 0.68, dz * 0.68);
+        c.rotation.set(rx, ry, rz);
+        root.add(c);
+      }
+      root.add(core);
+    } else {
+      // Default: Classic spiked naval crimson-steel mine
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.76, 16, 12),
+        new THREE.MeshStandardMaterial({
+          color: '#991b1b',
+          emissive: '#ef4444',
+          emissiveIntensity: 1.1,
+          roughness: 0.3,
+          metalness: 0.65,
+        })
+      );
+      const spikeGeo = new THREE.CylinderGeometry(0.06, 0.16, 0.48, 6);
+      const spikeMat = new THREE.MeshStandardMaterial({
+        color: '#e2e8f0',
+        emissive: '#dc2626',
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+        metalness: 0.75,
+      });
+      const dirs = [
+        [1, 0, 0, 0, 0, -Math.PI / 2],
+        [-1, 0, 0, 0, 0, Math.PI / 2],
+        [0, 0, 1, Math.PI / 2, 0, 0],
+        [0, 0, -1, -Math.PI / 2, 0, 0],
+        [0, 1, 0, 0, 0, 0],
+        [0, -1, 0, Math.PI, 0, 0],
+      ];
+      for (const [dx, dy, dz, rx, ry, rz] of dirs) {
+        const sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.set(dx * 0.84, dy * 0.84, dz * 0.84);
+        sp.rotation.set(rx, ry, rz);
+        root.add(sp);
+      }
+      root.add(sphere);
+    }
+
+    return root;
+  }
+
+  _rebuildRoomBombsForTheme(themeId) {
+    if (!this.rooms || this.rooms.size === 0) return;
+    for (const room of this.rooms.values()) {
+      while (room.bombGroup.children.length > 0) {
+        room.bombGroup.remove(room.bombGroup.children.pop());
+      }
+      room.bombGroup.add(this._buildThemedBombVisual(themeId));
+    }
+  }
+
+  _applyCharacterTheme(piece, themeId) {
+    if (!piece || !piece.userData || !piece.userData.themeGearGroup) return;
+    const id = BACKGROUND_THEMES[themeId] ? themeId : 'default';
+    const { themeGearGroup, hairTop, hairBack, pack, packStrip, matJacket } = piece.userData;
+    const accentHex = matJacket ? matJacket.color.getStyle() : '#0ea5e9';
+
+    while (themeGearGroup.children.length > 0) {
+      themeGearGroup.remove(themeGearGroup.children.pop());
+    }
+
+    // Default visibility of base hair & standard pack
+    hairTop.visible = true;
+    hairBack.visible = true;
+    pack.visible = true;
+    packStrip.visible = true;
+
+    if (id === 'space') {
+      // Deep Space Astronaut: glossy space helmet + gold-cyan visor + white twin-tank jetpack!
+      hairTop.visible = false;
+      hairBack.visible = false;
+      pack.visible = false;
+      packStrip.visible = false;
+
+      const helmetShell = new THREE.Mesh(
+        new THREE.SphereGeometry(0.47, 16, 14),
+        new THREE.MeshStandardMaterial({
+          color: '#f1f5f9',
+          emissive: '#38bdf8',
+          emissiveIntensity: 0.14,
+          roughness: 0.22,
+          metalness: 0.35,
+        })
+      );
+      helmetShell.position.set(0, 2.2, -0.02);
+
+      const visor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 14, 12, -Math.PI * 0.36, Math.PI * 0.72, Math.PI * 0.25, Math.PI * 0.44),
+        new THREE.MeshStandardMaterial({
+          color: '#fbbf24',
+          emissive: '#f59e0b',
+          emissiveIntensity: 0.65,
+          roughness: 0.12,
+          metalness: 0.85,
+        })
+      );
+      visor.position.set(0, 2.2, 0.08);
+      visor.rotation.y = Math.PI / 2;
+
+      const antenna = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.025, 0.34, 6),
+        new THREE.MeshBasicMaterial({ color: '#7dd3fc' })
+      );
+      antenna.position.set(0.38, 2.55, -0.04);
+
+      const tankGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.74, 10);
+      const tankMat = new THREE.MeshStandardMaterial({
+        color: '#e2e8f0',
+        roughness: 0.35,
+        metalness: 0.45,
+      });
+      const nozzleGeo = new THREE.ConeGeometry(0.14, 0.22, 8);
+      const nozzleMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      for (const sx of [-0.21, 0.21]) {
+        const tank = new THREE.Mesh(tankGeo, tankMat);
+        tank.position.set(sx, 1.4, -0.34);
+        const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
+        nozzle.position.set(sx, 0.96, -0.34);
+        nozzle.rotation.x = Math.PI;
+        themeGearGroup.add(tank, nozzle);
+      }
+
+      themeGearGroup.add(helmetShell, visor, antenna);
+    } else if (id === 'indigo') {
+      // Cyber Grid Runner: glowing neon visor + angular cyber fins + glowing energy blade pack!
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.18, 0.26),
+        new THREE.MeshBasicMaterial({ color: '#22d3ee' })
+      );
+      visor.position.set(0, 2.22, 0.29);
+
+      const finGeo = new THREE.ConeGeometry(0.1, 0.42, 4);
+      const finMat = new THREE.MeshBasicMaterial({ color: '#c084fc' });
+      for (const sx of [-0.36, 0.36]) {
+        const fin = new THREE.Mesh(finGeo, finMat);
+        fin.position.set(sx, 2.48, -0.02);
+        fin.rotation.z = sx < 0 ? 0.35 : -0.35;
+        themeGearGroup.add(fin);
+      }
+
+      const holoRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.05, 6, 6),
+        new THREE.MeshBasicMaterial({ color: '#a855f7' })
+      );
+      holoRing.position.set(0, 1.42, -0.44);
+      themeGearGroup.add(visor, holoRing);
+    } else if (id === 'emerald') {
+      // Emerald Aurora Ranger: pointed forest hood cowl + glowing emerald crystal staff on back!
+      hairTop.visible = false;
+      hairBack.visible = false;
+
+      const hoodMat = new THREE.MeshStandardMaterial({
+        color: '#065f46',
+        emissive: '#10b981',
+        emissiveIntensity: 0.28,
+        roughness: 0.72,
+        flatShading: true,
+      });
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.82, 6), hoodMat);
+      hood.position.set(0, 2.52, -0.06);
+      hood.rotation.x = -0.22;
+
+      const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.66, 0.28, 6), hoodMat);
+      mantle.position.set(0, 1.72, 0);
+
+      const staff = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 1.9, 6),
+        new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85 })
+      );
+      staff.position.set(0.12, 1.55, -0.46);
+      staff.rotation.z = 0.38;
+
+      const staffGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({ color: '#34d399' })
+      );
+      staffGem.position.set(-0.24, 2.46, -0.46);
+
+      themeGearGroup.add(hood, mantle, staff, staffGem);
+    } else if (id === 'volcanic') {
+      // Volcanic Dusk Magma Knight: horned obsidian helm + molten eye slit + spiked shoulder pauldrons!
+      hairTop.visible = false;
+      hairBack.visible = false;
+
+      const armorMat = new THREE.MeshStandardMaterial({
+        color: '#291518',
+        emissive: '#9a3412',
+        emissiveIntensity: 0.35,
+        roughness: 0.55,
+        metalness: 0.55,
+        flatShading: true,
+      });
+      const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.68, 6), armorMat);
+      helm.position.set(0, 2.22, 0);
+
+      const slit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.12, 0.16),
+        new THREE.MeshBasicMaterial({ color: '#fb923c' })
+      );
+      slit.position.set(0, 2.2, 0.36);
+
+      const hornGeo = new THREE.ConeGeometry(0.12, 0.52, 5);
+      const hornMat = new THREE.MeshStandardMaterial({
+        color: '#f97316',
+        emissive: '#ea580c',
+        emissiveIntensity: 0.75,
+        roughness: 0.3,
+      });
+      for (const sx of [-0.38, 0.38]) {
+        const horn = new THREE.Mesh(hornGeo, hornMat);
+        horn.position.set(sx, 2.6, 0);
+        horn.rotation.z = sx < 0 ? 0.52 : -0.52;
+        themeGearGroup.add(horn);
+
+        const pauldron = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), armorMat);
+        pauldron.position.set(sx * 1.48, 1.76, 0);
+        themeGearGroup.add(pauldron);
+      }
+
+      themeGearGroup.add(helm, slit);
+    } else if (id === 'arctic') {
+      // Arctic Frost Polar Explorer: white fur-trimmed parka hood + bright icy ski goggles!
+      hairTop.visible = false;
+      hairBack.visible = false;
+
+      const parkaMat = new THREE.MeshStandardMaterial({
+        color: '#1e3a5f',
+        emissive: '#0284c7',
+        emissiveIntensity: 0.2,
+        roughness: 0.75,
+      });
+      const furMat = new THREE.MeshStandardMaterial({
+        color: '#f1f5f9',
+        emissive: '#bae6fd',
+        emissiveIntensity: 0.18,
+        roughness: 0.92,
+      });
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), parkaMat);
+      hood.position.set(0, 2.2, -0.06);
+
+      const furTrim = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.11, 8, 16), furMat);
+      furTrim.position.set(0, 2.2, 0.2);
+
+      const goggles = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.2, 0.16),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      );
+      goggles.position.set(0, 2.24, 0.34);
+
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.12, 8, 14), furMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 1.78, 0);
+
+      themeGearGroup.add(hood, furTrim, goggles, collar);
+    } else {
+      // Default Classic Explorer: crisp explorer cap brim with accent band
+      const capBrim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.64, 0.08, 0.34),
+        new THREE.MeshStandardMaterial({
+          color: accentHex,
+          emissive: accentHex,
+          emissiveIntensity: 0.3,
+          roughness: 0.45,
+        })
+      );
+      capBrim.position.set(0, 2.38, 0.26);
+      themeGearGroup.add(capBrim);
+    }
+
+    themeGearGroup.traverse((obj) => {
+      if (obj.isMesh) obj.renderOrder = 2;
+    });
+  }
+
   _createCharacterPiece({
     jacketColor = '#0ea5e9',
     skinColor = '#f5cba7',
     hairColor = '#1e293b',
+    themeId = 'default',
   } = {}) {
     const group = new THREE.Group();
+    const PLAYER_SCALE = 1.62;
 
-    // Clean crisp base rings (thin white inner edge + soft accent outer ring) for instant readability without loud colors
-    const haloGeo = new THREE.RingGeometry(0.64, 0.86, 24);
+    // Clean crisp base rings scaled to match the bold larger player model
+    const haloGeo = new THREE.RingGeometry(0.96, 1.3, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
         color: jacketColor,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.86,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -1521,7 +1956,7 @@ export class HoneycombScene {
     halo.position.y = 0.08;
     group.add(halo);
 
-    const innerRimGeo = new THREE.RingGeometry(0.56, 0.64, 24);
+    const innerRimGeo = new THREE.RingGeometry(0.84, 0.96, 24);
     innerRimGeo.rotateX(-Math.PI / 2);
     const innerRim = new THREE.Mesh(
       innerRimGeo,
@@ -1537,6 +1972,7 @@ export class HoneycombScene {
     group.add(innerRim);
 
     const bodyGroup = new THREE.Group();
+    bodyGroup.scale.setScalar(PLAYER_SCALE);
 
     const matSkin = new THREE.MeshStandardMaterial({
       color: skinColor,
@@ -1668,12 +2104,21 @@ export class HoneycombScene {
     rightEye.position.set(0.12, 2.19, 0.33);
     bodyGroup.add(leftEye, rightEye);
 
+    const themeGearGroup = new THREE.Group();
+    bodyGroup.add(themeGearGroup);
+
     bodyGroup.traverse((obj) => {
       if (obj.isMesh) obj.renderOrder = 2;
     });
     group.add(bodyGroup);
     group.userData = {
       bodyGroup,
+      baseScale: PLAYER_SCALE,
+      themeGearGroup,
+      hairTop,
+      hairBack,
+      pack,
+      packStrip,
       halo,
       innerRim,
       leftArmPivot,
@@ -1686,6 +2131,7 @@ export class HoneycombScene {
       matHair,
       matPackStrip,
     };
+    this._applyCharacterTheme(group, themeId);
     return group;
   }
 
@@ -1707,6 +2153,9 @@ export class HoneycombScene {
       matSkin.emissive.set(skinColor);
     }
     if (hairColor) matHair.color.set(hairColor);
+    if (this.activeThemeId === 'default' && jacketColor) {
+      this._applyCharacterTheme(piece, this.activeThemeId);
+    }
   }
 
   resize() {
@@ -1728,6 +2177,7 @@ export class HoneycombScene {
     this.pickMeshes = [];
     this.explosionParticles = [];
     this.teleportRings = [];
+    this.jumpPuffs = [];
     this.hoveredKey = null;
     this.hoverRing = null;
     this.fxLight.intensity = 0;
@@ -1765,13 +2215,18 @@ export class HoneycombScene {
     let entry = this.remotePlayers.get(peerId);
 
     if (!entry) {
-      const group = this._createCharacterPiece({ jacketColor, skinColor, hairColor });
-      // Invisible generous hover hit cylinder around the character so hovering over them reveals their name cleanly!
+      const group = this._createCharacterPiece({
+        jacketColor,
+        skinColor,
+        hairColor,
+        themeId: this.activeThemeId,
+      });
+      // Invisible generous hover hit cylinder around the larger character so hovering reveals their name cleanly!
       const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.15, 1.15, 2.9, 10),
+        new THREE.CylinderGeometry(1.75, 1.75, 4.4, 10),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      hitMesh.position.y = 1.45;
+      hitMesh.position.y = 2.2;
       hitMesh.userData = { remotePeerId: peerId };
       group.add(hitMesh);
 
@@ -1791,6 +2246,7 @@ export class HoneycombScene {
         jumpProgress: 0,
         jumpHeight: 0,
         hopParity: 1,
+        landBounce: 0,
         alive: true,
       };
       this.remotePlayers.set(peerId, entry);
@@ -2105,21 +2561,11 @@ export class HoneycombScene {
       flagGroup.add(flagRing);
       roomGroup.add(flagGroup);
 
-      // 3D Bomb Orb
+      // Theme-specific 3D Bomb Model (matches the player's chosen Background Style!)
       const bombGroup = new THREE.Group();
-      bombGroup.position.y = 0.9;
+      bombGroup.position.y = 1.05;
       bombGroup.visible = false;
-      const bombCore = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(0.85, 1),
-        new THREE.MeshStandardMaterial({
-          color: '#dc2626',
-          emissive: '#ef4444',
-          emissiveIntensity: 1.5,
-          roughness: 0.25,
-          metalness: 0.6,
-        })
-      );
-      bombGroup.add(bombCore);
+      bombGroup.add(this._buildThemedBombVisual(this.activeThemeId));
       roomGroup.add(bombGroup);
 
       // Dedicated invisible hex pick mesh (cylinder glow on Exit removed so EXIT text stays completely clear!)
@@ -2628,10 +3074,72 @@ export class HoneycombScene {
     }
   }
 
-  _animateHumanPiece(piece, jumpHeight, elapsed, isJumping, jumpProgress, hopParity) {
+  triggerJumpTakeoff(x, z, y = 0.14) {
+    const accent = this.character?.userData?.matJacket?.color?.getStyle() || '#38bdf8';
+    const ringGeo = new THREE.RingGeometry(0.55, 0.9, 18);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: accent,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(ringGeo, ringMat);
+    mesh.position.set(x, y, z);
+    this.boardGroup.add(mesh);
+    this.teleportRings.push({ mesh, life: 0.55 });
+  }
+
+  triggerJumpLanding(x, z, y = 0.14, { isPlayer = true, accentColor = null } = {}) {
+    if (isPlayer) {
+      this.characterLandBounce = 1.0;
+    }
+    const accent =
+      accentColor || this.character?.userData?.matJacket?.color?.getStyle() || '#38bdf8';
+
+    // Crisp mini landing ripple ring
+    const ringGeo = new THREE.RingGeometry(0.7, 1.12, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#f8fafc',
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(x, y, z);
+    this.boardGroup.add(ring);
+    this.teleportRings.push({ mesh: ring, life: 0.65 });
+
+    // 6 tiny glowing hop puffs popping outward from the boots!
+    const puffGeo = new THREE.OctahedronGeometry(0.18, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.3;
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? accent : '#f8fafc',
+        transparent: true,
+        opacity: 0.9,
+      });
+      const puff = new THREE.Mesh(puffGeo, mat);
+      puff.position.set(x + Math.cos(a) * 0.55, y + 0.12, z + Math.sin(a) * 0.55);
+      this.boardGroup.add(puff);
+      this.jumpPuffs.push({
+        mesh: puff,
+        vx: Math.cos(a) * (2.6 + Math.random() * 1.4),
+        vy: 1.8 + Math.random() * 1.4,
+        vz: Math.sin(a) * (2.6 + Math.random() * 1.4),
+        life: 1.0,
+      });
+    }
+  }
+
+  _animateHumanPiece(piece, jumpHeight, elapsed, isJumping, jumpProgress, hopParity, landBounce = 0) {
     if (!piece || !piece.visible || !piece.userData) return;
     const {
       bodyGroup,
+      baseScale = 1.62,
       halo,
       innerRim,
       leftArmPivot,
@@ -2639,20 +3147,26 @@ export class HoneycombScene {
       leftLegPivot,
       rightLegPivot,
     } = piece.userData;
-    const baseHaloOpacity = 0.85;
+    const baseHaloOpacity = 0.86;
 
     if (isJumping) {
       const arc = Math.sin(jumpProgress * Math.PI);
       bodyGroup.position.y = jumpHeight;
-      bodyGroup.rotation.x = arc * 0.24;
+      bodyGroup.rotation.x = arc * 0.3;
+      bodyGroup.rotation.z = Math.sin(jumpProgress * Math.PI * 2) * 0.14 * hopParity;
 
-      leftArmPivot.rotation.x = -arc * 1.35 * hopParity - arc * 0.45;
-      rightArmPivot.rotation.x = arc * 1.15 * hopParity - arc * 0.45;
-      leftArmPivot.rotation.z = -arc * 0.28;
-      rightArmPivot.rotation.z = arc * 0.28;
+      // Snappy stretch on takeoff & tuck at jump apex!
+      const stretchY = jumpProgress < 0.25 ? 1 + (0.25 - jumpProgress) * 0.72 : 1 + arc * 0.08;
+      const squashXZ = 1 / Math.sqrt(stretchY);
+      bodyGroup.scale.set(baseScale * squashXZ, baseScale * stretchY, baseScale * squashXZ);
 
-      leftLegPivot.rotation.x = -arc * 0.95 * hopParity;
-      rightLegPivot.rotation.x = arc * 0.95 * hopParity;
+      leftArmPivot.rotation.x = -arc * 1.55 * hopParity - arc * 0.5;
+      rightArmPivot.rotation.x = arc * 1.35 * hopParity - arc * 0.5;
+      leftArmPivot.rotation.z = -arc * 0.36;
+      rightArmPivot.rotation.z = arc * 0.36;
+
+      leftLegPivot.rotation.x = -arc * 1.1 * hopParity;
+      rightLegPivot.rotation.x = arc * 1.1 * hopParity;
 
       const heightFactor = Math.max(0.35, 1 - jumpHeight * 0.14);
       halo.scale.set(heightFactor, heightFactor, 1);
@@ -2663,8 +3177,19 @@ export class HoneycombScene {
       }
     } else {
       const breathe = Math.sin(elapsed * 2.8);
-      bodyGroup.position.y = Math.max(0, breathe) * 0.04;
+      bodyGroup.position.y = Math.max(0, breathe) * 0.05;
       bodyGroup.rotation.x = 0;
+      bodyGroup.rotation.z = 0;
+
+      // Elastic squash-and-rebound landing bounce after each hex-to-hex hop!
+      if (landBounce > 0.001) {
+        const wave = Math.sin(landBounce * Math.PI * 1.5) * landBounce;
+        const sy = Math.max(0.76, 1 - wave * 0.24);
+        const sxz = 1 / Math.sqrt(sy);
+        bodyGroup.scale.set(baseScale * sxz, baseScale * sy, baseScale * sxz);
+      } else {
+        bodyGroup.scale.setScalar(baseScale);
+      }
 
       leftArmPivot.rotation.x = breathe * 0.06;
       rightArmPivot.rotation.x = -breathe * 0.06;
@@ -2693,13 +3218,21 @@ export class HoneycombScene {
     rivalJumpProgress = 0,
     rivalHopParity = 1
   ) {
+    if (this.characterLandBounce > 0) {
+      this.characterLandBounce = Math.max(0, this.characterLandBounce - dt * 3.8);
+    }
+    if (this.rivalLandBounce > 0) {
+      this.rivalLandBounce = Math.max(0, this.rivalLandBounce - dt * 3.8);
+    }
+
     this._animateHumanPiece(
       this.character,
       this.characterJumpHeight,
       elapsed,
       isJumping,
       jumpProgress,
-      hopParity
+      hopParity,
+      this.characterLandBounce
     );
     this._animateHumanPiece(
       this.rivalCharacter,
@@ -2707,7 +3240,8 @@ export class HoneycombScene {
       elapsed + 1.2,
       rivalJumping,
       rivalJumpProgress,
-      rivalHopParity
+      rivalHopParity,
+      this.rivalLandBounce
     );
 
     // Animate all live remote player pieces (Crossfire Duel mode)
@@ -2715,6 +3249,9 @@ export class HoneycombScene {
     for (const entry of this.remotePlayers.values()) {
       remoteIdx++;
       if (!entry.group.visible) continue;
+      if (entry.landBounce > 0) {
+        entry.landBounce = Math.max(0, entry.landBounce - dt * 3.8);
+      }
 
       if (entry.isJumping) {
         entry.jumpProgress += dt * 3.4;
@@ -2730,11 +3267,16 @@ export class HoneycombScene {
           entry.isJumping = false;
           entry.jumpProgress = 0;
           entry.jumpHeight = 0;
+          entry.landBounce = 1.0;
           const landY = this._cellSurfaceY(entry.cellKey);
           entry.toPos.y = landY;
           entry.pos.copy(entry.toPos);
           entry.group.position.copy(entry.pos);
           entry.group.rotation.y = entry.yaw;
+          this.triggerJumpLanding(entry.pos.x, entry.pos.z, landY + 0.14, {
+            isPlayer: false,
+            accentColor: entry.jacketColor,
+          });
         } else {
           const t = entry.jumpProgress;
           const smooth = t * t * (3 - 2 * t);
@@ -2758,8 +3300,28 @@ export class HoneycombScene {
         elapsed + remoteIdx * 0.9,
         entry.isJumping,
         entry.jumpProgress,
-        entry.hopParity
+        entry.hopParity,
+        entry.landBounce
       );
+    }
+
+    // Animate tiny hex-to-hex jump dust puffs
+    for (let i = this.jumpPuffs.length - 1; i >= 0; i--) {
+      const p = this.jumpPuffs[i];
+      p.vy -= 7.5 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.12, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += dt * 5;
+      p.mesh.rotation.y += dt * 6;
+      p.life -= dt * 2.8;
+      const s = Math.max(0.01, p.life);
+      p.mesh.scale.setScalar(s);
+      p.mesh.material.opacity = Math.max(0, p.life * 0.9);
+      if (p.life <= 0) {
+        this.boardGroup.remove(p.mesh);
+        this.jumpPuffs.splice(i, 1);
+      }
     }
 
     // Animate active detailed background environment
