@@ -2214,12 +2214,10 @@ export class HoneycombScene {
         root.add(leg, claw);
       }
 
-      // Armored dragon torso + accent belly plates + sturdy clawed forelimbs (no wings!)
+      // Armored dragon torso + sturdy clawed forelimbs (no wings, clean dark-obsidian chest)
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.96, 0.68), scaleMat);
       torso.position.set(0, 1.06, 0);
-      const belly = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.78, 0.16), matJacket);
-      belly.position.set(0, 1.04, 0.33);
-      root.add(torso, belly);
+      root.add(torso);
 
       const armGeo = new THREE.BoxGeometry(0.18, 0.48, 0.2);
       for (const sx of [-0.48, 0.48]) {
