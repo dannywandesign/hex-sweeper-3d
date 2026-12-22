@@ -1,14 +1,19 @@
 # Hex Sweeper 3D
 
-A bird's-eye 3D point-and-click hexagonal Minesweeper game inspired by the Honeycomb Maze, built with Three.js, Vite, and PeerJS.
+A bird's-eye 3D point-and-click & touch hexagonal Minesweeper game inspired by the Honeycomb Maze, built with Three.js, Vite, and PeerJS — works in **one unified app** on both **Desktop Web (PC/Mac)** and **iPhone / Mobile (installable full-screen PWA)** with full cross-play multiplayer.
 
-- **Play Live (Web Browser):** https://dannywandesign.github.io/hex-sweeper-3d/
-- **Play on iPhone / Mobile (Installable PWA App — Cross-Play Compatible!):** https://dannywandesign.github.io/hex-sweeper-3d-mobile/
+- **Play Live (Desktop & iPhone / Mobile):** https://dannywandesign.github.io/hex-sweeper-3d/
+
+## Install on iPhone (Full-Screen App — Free, No App Store Needed)
+1. Open **https://dannywandesign.github.io/hex-sweeper-3d/** in **Safari** on your iPhone.
+2. Tap the **Share** button (`↑`) at the bottom of Safari.
+3. Scroll down and tap **Add to Home Screen** → **Add**.
+4. Launch **Hex Sweeper** directly from your iPhone Home Screen in full-screen standalone mode! The UI automatically adapts to mobile touch controls on iPhone and desktop controls on PC.
 
 ## Start Menu & Modes
 When you open the game, the 3D honeycomb rotates slowly at a **45° angle** behind the Start menu. From there you can set your **Username** (up to 12 characters, synced with **Profile**) and jump straight into any mode:
 - **Solo:** Play solo across 5 solvable maze sizes with instant **New** maze generation.
-- **Multiplayer:** Opens the dedicated Multiplayer popup (**Local**, **Host**, and **Join**) for 2–6 player live matches and cross-play with the iPhone / Mobile PWA.
+- **Multiplayer:** Opens the dedicated Multiplayer popup (**Local**, **Host**, and **Join**) for 2–6 player live matches across PC and iPhone.
 - **VS AI:** Opens the dedicated **VS AI** popup to pick a maze size and race 1v1 against an **Easy**, **Medium**, or **Hard** AI opponent.
 
 Use the **Menu** button in the top-right toolbar at any time to return to the Start menu.
@@ -42,7 +47,7 @@ Click **Profile** in the top-right toolbar to customize and save:
   - **Arctic Frost:** Snowy glacial peaks, **Polar Bear** (snowy fur, round ears, button nose, cozy accent scarf), and 6-pointed crystalline frost-star bombs
 
 ## Multiplayer (Local, Host & Join)
-Choose **Multiplayer** from the Start menu to play with 2–6 players across **Local**, **Host**, or **Join** tabs (including full cross-play with the [iPhone / Mobile PWA](https://dannywandesign.github.io/hex-sweeper-3d-mobile/)):
+Choose **Multiplayer** from the Start menu to play with 2–6 players across **Local**, **Host**, or **Join** tabs (full PC ↔ iPhone cross-play from the same URL!):
 - **Two Multiplayer Game Modes (Host Controlled in Waiting Room):**
   - **Classic Race:** All players race on the exact same maze from **START** to **EXIT** with separate fog of war. Opponents remain hidden from your 3D board while the top bar tracks everyone's live distance to **EXIT**.
   - **Crossfire Duel (2–6 Players, Hard / Expert / Master Boards):** Players spawn on opposite corners of the hexagon (2P West ↔ East, 3P opposite + 3rd corner, 4–6P paired across all 3 opposite axes) so your opponent's **START** is your **EXIT**. Easy and Medium boards are disabled so there's plenty of room to duel. Every player gets their own **unique guaranteed-solvable maze**, **distinct signature color**, and a **floating overhead identity tag** (`YOU` on yourself, colored name/icon pills on opponents) so it is always obvious who's who. Landing on the same non-Start/non-Exit tile triggers a **2-way to 6-way Hex Clash** battle (`Strike`, `Shield`, `Surge` with Sudden Death tiebreaker) where the winner stays alive with a **3-second shield** and everyone else explodes back to **START**.
@@ -50,6 +55,8 @@ Choose **Multiplayer** from the Start menu to play with 2–6 players across **L
 - **Host Controls & Unanimous Rematch Voting:** Inside the Waiting Room, the Host chooses Game Mode and Maze Difficulty, can transfer Host (**Make Host**), or **Kick** players. After a match ends, everyone can click **Vote Rematch** to automatically launch a brand-new maze together once all players vote.
 
 ## Controls
+
+### Desktop (Mouse & Keyboard)
 - **Left-Click** — Jump to an explored room or open an adjacent sealed `?` room
 - **Right-Click** or `A` — Place or remove a red 3D bomb flag on the hovered `?` room
 - **Left-Drag** — Tilt / orbit 3D camera
@@ -60,6 +67,13 @@ Choose **Multiplayer** from the Start menu to play with 2–6 players across **L
 - `R` — Generate a new solvable maze (Solo mode)
 - `1` / `2` / `3` — Pick **Strike** / **Shield** / **Surge** during a **Hex Clash** battle
 - `K` or `?` — Expand or collapse the bottom **Controls** drawer
+
+### iPhone & Mobile (Touch)
+- **Tap Room** — Jump to an explored room or open an adjacent `?` room
+- **Long-Press `?` Room** or toggle **`⚑ Flag`** — Place or remove a red 3D bomb flag
+- **1-Finger Drag** — Orbit & tilt the 3D camera freely around the honeycomb
+- **2-Finger Pinch & Drag** — Zoom in/out and pan across the 3D board
+- **`Reset`** — Snap the camera back to bird's-eye overhead view anytime
 
 ## Local Development
 ```bash

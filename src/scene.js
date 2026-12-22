@@ -935,6 +935,13 @@ export class HoneycombScene {
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('orientationchange', this._onResize);
+    window.addEventListener('pageshow', this._onResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this._onResize);
+    }
+    // Re-fit after iOS Standalone PWA finishes expanding to full screen height
+    setTimeout(() => this.resize(), 180);
   }
 
   _buildBackgroundThemeGroup(themeId) {
@@ -1650,6 +1657,12 @@ export class HoneycombScene {
     this.activeThemeId = id;
 
     this.scene.background.set(theme.bg);
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.background = theme.bg;
+      document.body.style.background = theme.bg;
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', theme.bg);
+    }
     if (this.scene.fog) {
       this.scene.fog.color.set(theme.fog);
       this.scene.fog.density = theme.fogDensity;
@@ -2615,11 +2628,27 @@ export class HoneycombScene {
   }
 
   resize() {
-    const w = this.container.clientWidth;
-    const h = Math.max(1, this.container.clientHeight);
+    const w = Math.max(
+      1,
+      this.container.clientWidth || 0,
+      window.innerWidth || 0,
+      document.documentElement.clientWidth || 0
+    );
+    const h = Math.max(
+      1,
+      this.container.clientHeight || 0,
+      window.innerHeight || 0,
+      document.documentElement.clientHeight || 0
+    );
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
+    if (this.board) {
+      this.defaultCamDistance = this._computeFitDistance(this.board.radius);
+      if (this.menuShowcaseActive || w <= 780) {
+        this.resetCamera({ instant: true });
+      }
+    }
   }
 
   clearBoard() {
@@ -3294,15 +3323,17 @@ export class HoneycombScene {
   }
 
   _computeFitDistance(radius) {
-    const aspect = Math.max(0.7, this.camera.aspect || 1.6);
+    const aspect = Math.max(0.4, this.camera.aspect || 1.0);
     const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
     const tanHalfFov = Math.tan(halfFovRad);
     const boardHalfW = (radius * 2 + 1) * HEX_APOTHEM_WORLD;
     const boardHalfH = (radius * 1.5 + 1) * HEX_RADIUS_WORLD;
-    // Bird's-eye overhead framing with generous margin around the full honeycomb (supports up to Extreme 169 rooms)
-    const distW = (boardHalfW * 1.44) / (tanHalfFov * aspect);
-    const distH = (boardHalfH * 1.46) / tanHalfFov;
-    return Math.max(54, Math.min(220, Math.max(distW, distH)));
+    const padW = aspect < 0.85 ? 1.32 : 1.46;
+    const padH = aspect < 0.85 ? 1.56 : 1.46;
+    // Fits full honeycomb + floating START/EXIT markers cleanly on both portrait iPhone screens and desktop widescreen!
+    const distW = (boardHalfW * padW) / (tanHalfFov * aspect);
+    const distH = (boardHalfH * padH) / tanHalfFov;
+    return Math.max(54, Math.min(340, Math.max(distW, distH)));
   }
 
   setMenuShowcase(active, { instant = false } = {}) {

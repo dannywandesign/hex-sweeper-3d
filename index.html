@@ -2,7 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Hex Sweeper" />
+    <meta name="theme-color" content="#060a13" />
     <title>Hex Sweeper 3D — Free No-Guess 3D Honeycomb Minesweeper</title>
     <meta
       name="description"
@@ -27,11 +35,9 @@
       name="twitter:description"
       content="Point-and-click 3D hexagonal Minesweeper with guaranteed no-guess paths, local & online multiplayer waiting room, AI rivals, and player profiles."
     />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070b14'/%3E%3Cpolygon points='32,8 53,20 53,44 32,56 11,44 11,20' fill='%230f172a' stroke='%2322d3ee' stroke-width='4'/%3E%3Ctext x='32' y='40' text-anchor='middle' fill='%2322d3ee' font-family='sans-serif' font-weight='800' font-size='26'%3E3D%3C/text%3E%3C/svg%3E"
-    />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -75,12 +81,12 @@
     <!-- Floating Cursor Tooltip showing hovered opponent name(s) in Crossfire Duel -->
     <div id="player-hover-tooltip" class="player-hover-tooltip hidden" aria-hidden="true"></div>
 
-    <!-- Top-Right HUD: Menu, Profile, Reset View & Sound -->
+    <!-- Top-Right HUD: Menu, Profile, Reset View (Desktop) & Sound -->
     <aside id="hud-right" class="hud-panel">
       <div class="map-actions">
         <button id="btn-back-menu" class="btn btn-icon" title="Back to Start Menu">Menu</button>
         <button id="btn-profile" class="btn btn-icon" title="Customize Player Profile &amp; Style">Profile</button>
-        <button id="btn-recenter" class="btn btn-icon" title="Reset Camera View (C)">Reset View</button>
+        <button id="btn-recenter" class="btn btn-icon desktop-only" title="Reset Camera View (C)">Reset View</button>
         <button id="btn-mute" class="btn btn-icon" title="Toggle Sound">🔊</button>
       </div>
     </aside>
@@ -88,17 +94,18 @@
     <!-- 3-2-1-GO Countdown Overlay -->
     <div id="race-countdown" class="race-countdown hidden" aria-live="assertive">3</div>
 
-    <!-- Bottom HUD: Toast & Expandable Keybinds / Controls Drawer -->
+    <!-- Bottom HUD: Toast, Expandable Controls/Help Drawer & Desktop/Mobile Action Bar -->
     <div id="bottom-hud">
       <div id="toast" class="toast hidden"></div>
 
-      <!-- Expandable Keybinds & Controls Panel -->
-      <div id="controls-drawer" class="controls-drawer hidden" role="region" aria-label="Controls and Keybinds">
+      <!-- Expandable Keybinds / Touch Controls Panel -->
+      <div id="controls-drawer" class="controls-drawer hidden" role="region" aria-label="Controls and Help">
         <div class="drawer-header">
-          <span class="drawer-title">CONTROLS &amp; KEYBINDS</span>
+          <span class="drawer-title drawer-desktop-only">CONTROLS &amp; KEYBINDS</span>
+          <span class="drawer-title drawer-mobile-only">TOUCH CONTROLS &amp; HELP</span>
           <button id="btn-close-controls" class="btn btn-icon" aria-label="Collapse controls">Hide ▾</button>
         </div>
-        <div class="drawer-grid">
+        <div class="drawer-grid drawer-desktop-only">
           <div class="drawer-col">
             <h3>Point &amp; Click</h3>
             <div class="kb-row"><kbd>Left-Click</kbd><span>Jump piece to room / open sealed <strong class="c-cyan">?</strong> room</span></div>
@@ -117,13 +124,46 @@
             <div class="kb-row"><kbd>K</kbd> / <kbd>?</kbd><span>Expand or collapse this panel</span></div>
           </div>
         </div>
+        <div class="drawer-grid drawer-mobile-only">
+          <div class="drawer-col">
+            <h3>How to Play</h3>
+            <div class="kb-row"><kbd>Tap Room</kbd><span>Jump to an explored room or open an adjacent <strong class="c-cyan">?</strong> room</span></div>
+            <div class="kb-row"><kbd>Hold</kbd> / <kbd>⚑ Flag</kbd><span>Long-press a <strong class="c-cyan">?</strong> room or toggle <strong>Flag</strong> below to place a bomb flag</span></div>
+            <div class="kb-row"><kbd>1-Finger Drag</kbd><span>Orbit &amp; tilt the 3D camera around the honeycomb</span></div>
+            <div class="kb-row"><kbd>2-Finger Pinch</kbd><span>Zoom in/out and pan across the 3D board</span></div>
+            <div class="kb-row"><kbd>Reset</kbd><span>Snap camera back to bird's-eye overhead view</span></div>
+          </div>
+          <div class="drawer-col">
+            <h3>Install on iPhone</h3>
+            <div class="kb-row"><kbd>1. Safari</kbd><span>Open this page in <strong>Safari</strong> on iPhone</span></div>
+            <div class="kb-row"><kbd>2. Share ↑</kbd><span>Tap the bottom <strong>Share</strong> button</span></div>
+            <div class="kb-row"><kbd>3. Add</kbd><span>Tap <strong>Add to Home Screen</strong> for full-screen app mode</span></div>
+          </div>
+        </div>
       </div>
 
-      <!-- Compact Collapsible Controls Dropdown Pill -->
-      <button id="btn-toggle-controls" class="controls-bar-toggle" aria-expanded="false">
+      <!-- Desktop Compact Controls Dropdown Pill -->
+      <button id="btn-toggle-controls" class="controls-bar-toggle desktop-only-flex" aria-expanded="false">
         <span>Controls</span>
         <span id="controls-caret" class="caret-icon">▴</span>
       </button>
+
+      <!-- Mobile / iPhone Bottom Action Bar (auto-shown on mobile / touch screens) -->
+      <div id="mobile-bottom-dock" class="mobile-bottom-dock mobile-only-dock">
+        <div id="mobile-action-bar" class="mobile-action-bar">
+          <button id="btn-flag-mode" class="touch-pill touch-pill-flag" type="button" aria-pressed="false" title="Toggle Tap-to-Flag Mode">
+            <span>⚑</span>
+            <span id="flag-mode-label">Flag: OFF</span>
+          </button>
+          <button id="btn-recenter-mobile" class="touch-pill" type="button" title="Reset 3D Camera to Overhead View">
+            <span>Reset</span>
+          </button>
+          <button id="btn-toggle-controls-mobile" class="controls-bar-toggle" aria-expanded="false">
+            <span>Help</span>
+            <span id="controls-caret-mobile" class="caret-icon">▴</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Start Overlay: 45° Rotating 3D Showcase + Username + Solo / Multiplayer / VS AI -->
@@ -154,6 +194,10 @@
             spellcheck="false"
             autocomplete="off"
           />
+        </div>
+
+        <div class="ios-install-tip mobile-only-block">
+          <strong>📲 Play as an iPhone App:</strong> Open in <strong>Safari</strong> → tap <strong>Share (↑)</strong> → <strong>Add to Home Screen</strong> for full-screen mode!
         </div>
 
         <div class="start-mode-grid">

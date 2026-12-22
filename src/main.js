@@ -70,9 +70,14 @@ const startNameCountEl = document.getElementById('start-name-count');
 const btnBackMenu = document.getElementById('btn-back-menu');
 const btnProfile = document.getElementById('btn-profile');
 const btnRecenter = document.getElementById('btn-recenter');
+const btnRecenterMobile = document.getElementById('btn-recenter-mobile');
+const btnFlagMode = document.getElementById('btn-flag-mode');
+const flagModeLabel = document.getElementById('flag-mode-label');
 const btnMute = document.getElementById('btn-mute');
 const btnToggleControls = document.getElementById('btn-toggle-controls');
 const controlsCaret = document.getElementById('controls-caret');
+const btnToggleControlsMobile = document.getElementById('btn-toggle-controls-mobile');
+const controlsCaretMobile = document.getElementById('controls-caret-mobile');
 const btnCloseControls = document.getElementById('btn-close-controls');
 const controlsDrawer = document.getElementById('controls-drawer');
 
@@ -2377,9 +2382,17 @@ function toggleFlag(cellKey) {
 function setControlsExpanded(next) {
   controlsExpanded = next;
   controlsDrawer.classList.toggle('hidden', !controlsExpanded);
-  btnToggleControls.setAttribute('aria-expanded', String(controlsExpanded));
+  if (btnToggleControls) {
+    btnToggleControls.setAttribute('aria-expanded', String(controlsExpanded));
+  }
   if (controlsCaret) {
     controlsCaret.textContent = controlsExpanded ? '▾' : '▴';
+  }
+  if (btnToggleControlsMobile) {
+    btnToggleControlsMobile.setAttribute('aria-expanded', String(controlsExpanded));
+  }
+  if (controlsCaretMobile) {
+    controlsCaretMobile.textContent = controlsExpanded ? '▾' : '▴';
   }
 }
 
@@ -3316,8 +3329,230 @@ diffSelect.addEventListener('change', () => {
   if (!raceMode) startNewGame(diffSelect.value);
 });
 btnRecenter.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
+if (btnRecenterMobile) {
+  btnRecenterMobile.addEventListener('click', () => scene3d.resetCamera({ instant: false }));
+}
 btnToggleControls.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
+if (btnToggleControlsMobile) {
+  btnToggleControlsMobile.addEventListener('click', () => setControlsExpanded(!controlsExpanded));
+}
 btnCloseControls.addEventListener('click', () => setControlsExpanded(false));
+
+// Mobile / Touch Flag Mode & 3D Touch Controls (1-finger drag to orbit, 2-finger pinch/drag to zoom & pan, long-press to flag)
+let touchFlagMode = false;
+let touchTooltipTimer = null;
+
+function updateFlagModeUI() {
+  if (!btnFlagMode) return;
+  btnFlagMode.classList.toggle('active', touchFlagMode);
+  btnFlagMode.setAttribute('aria-pressed', String(touchFlagMode));
+  if (flagModeLabel) {
+    flagModeLabel.textContent = touchFlagMode ? 'Flag: ON' : 'Flag: OFF';
+  }
+}
+
+if (btnFlagMode) {
+  btnFlagMode.addEventListener('click', () => {
+    touchFlagMode = !touchFlagMode;
+    updateFlagModeUI();
+    sfx.playFlag(touchFlagMode);
+  });
+}
+
+// Unlock iOS Safari Web Audio on first touch
+window.addEventListener(
+  'touchstart',
+  () => {
+    sfx._ensureContext();
+  },
+  { once: true, passive: true }
+);
+
+let touchActive = false;
+let touchStartX = 0;
+let touchStartY = 0;
+let lastTouchX = 0;
+let lastTouchY = 0;
+let touchMoved = false;
+let touchLongPressed = false;
+let touchLongPressTimer = null;
+let pinchActive = false;
+let lastPinchDist = 0;
+let lastPinchMidX = 0;
+let lastPinchMidY = 0;
+
+function clearTouchLongPress() {
+  if (touchLongPressTimer) {
+    clearTimeout(touchLongPressTimer);
+    touchLongPressTimer = null;
+  }
+}
+
+viewport.addEventListener(
+  'touchstart',
+  (e) => {
+    if (isAnyModalOpen()) return;
+    e.preventDefault();
+    clearTouchLongPress();
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      pinchActive = false;
+      touchActive = true;
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+      lastTouchX = t.clientX;
+      lastTouchY = t.clientY;
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+      touchMoved = false;
+      touchLongPressed = false;
+
+      touchLongPressTimer = setTimeout(() => {
+        touchLongPressTimer = null;
+        if (!touchActive || touchMoved || pinchActive || isAnyModalOpen() || gameOver || won) return;
+        const holdKey = scene3d.pickHexAtClientPos(touchStartX, touchStartY);
+        if (holdKey && (flags.has(holdKey) || isFrontierCell(holdKey))) {
+          touchLongPressed = true;
+          toggleFlag(holdKey);
+          if (navigator.vibrate) {
+            try {
+              navigator.vibrate(18);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }, 380);
+    } else if (e.touches.length >= 2) {
+      touchActive = false;
+      touchMoved = true;
+      pinchActive = true;
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      lastPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      lastPinchMidX = (t0.clientX + t1.clientX) * 0.5;
+      lastPinchMidY = (t0.clientY + t1.clientY) * 0.5;
+    }
+  },
+  { passive: false }
+);
+
+viewport.addEventListener(
+  'touchmove',
+  (e) => {
+    if (isAnyModalOpen()) return;
+    e.preventDefault();
+
+    if (e.touches.length >= 2) {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const midX = (t0.clientX + t1.clientX) * 0.5;
+      const midY = (t0.clientY + t1.clientY) * 0.5;
+
+      if (pinchActive) {
+        const pinchDelta = dist - lastPinchDist;
+        if (Math.abs(pinchDelta) > 0.5) {
+          scene3d.zoomCamera(-pinchDelta * 0.24);
+        }
+        const panDx = midX - lastPinchMidX;
+        const panDy = midY - lastPinchMidY;
+        if (Math.abs(panDx) > 0.3 || Math.abs(panDy) > 0.3) {
+          scene3d.panCamera(panDx, panDy);
+        }
+      }
+      pinchActive = true;
+      touchActive = false;
+      touchMoved = true;
+      clearTouchLongPress();
+      lastPinchDist = dist;
+      lastPinchMidX = midX;
+      lastPinchMidY = midY;
+      return;
+    }
+
+    if (touchActive && e.touches.length === 1) {
+      const t = e.touches[0];
+      const dx = t.clientX - lastTouchX;
+      const dy = t.clientY - lastTouchY;
+      lastTouchX = t.clientX;
+      lastTouchY = t.clientY;
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+
+      if (!touchMoved && Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
+        touchMoved = true;
+        clearTouchLongPress();
+      }
+      if (touchMoved) {
+        scene3d.orbitCamera(-dx * 0.0075, -dy * 0.0065);
+      }
+    }
+  },
+  { passive: false }
+);
+
+viewport.addEventListener(
+  'touchend',
+  (e) => {
+    clearTouchLongPress();
+    if (e.touches.length < 2) {
+      pinchActive = false;
+    }
+    if (e.touches.length === 0) {
+      if (touchActive && !touchMoved && !touchLongPressed && !isAnyModalOpen() && !gameOver && !won) {
+        const t = e.changedTouches[0];
+        if (t) {
+          lastClientX = t.clientX;
+          lastClientY = t.clientY;
+          const tappedKey = scene3d.pickHexAtClientPos(t.clientX, t.clientY);
+
+          if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+            const hitPeers = scene3d.pickRemotePlayersAtClientPos(t.clientX, t.clientY, tappedKey);
+            if (hitPeers.length > 0) {
+              updatePlayerHoverTooltip(tappedKey);
+              if (touchTooltipTimer) clearTimeout(touchTooltipTimer);
+              touchTooltipTimer = setTimeout(() => {
+                hidePlayerHoverTooltip();
+                touchTooltipTimer = null;
+              }, 2600);
+            } else {
+              hidePlayerHoverTooltip();
+            }
+          }
+
+          if (tappedKey) {
+            if (touchFlagMode && (flags.has(tappedKey) || isFrontierCell(tappedKey))) {
+              toggleFlag(tappedKey);
+            } else {
+              handleRoomClick(tappedKey);
+            }
+          }
+        }
+      }
+      touchActive = false;
+      touchMoved = false;
+      touchLongPressed = false;
+    }
+  },
+  { passive: false }
+);
+
+viewport.addEventListener('touchcancel', () => {
+  clearTouchLongPress();
+  touchActive = false;
+  pinchActive = false;
+  touchMoved = false;
+  touchLongPressed = false;
+});
+
+// Register lightweight PWA Service Worker for iPhone / Mobile Home Screen installation
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 
 btnMute.addEventListener('click', () => {
   const muted = sfx.toggleMute();
@@ -3399,7 +3634,11 @@ window.addEventListener('mouseup', (e) => {
     const clickedKey = scene3d.pickHexAtClientPos(e.clientX, e.clientY);
     if (clickedKey) {
       if (btn === 0) {
-        handleRoomClick(clickedKey);
+        if (touchFlagMode && (flags.has(clickedKey) || isFrontierCell(clickedKey))) {
+          toggleFlag(clickedKey);
+        } else {
+          handleRoomClick(clickedKey);
+        }
       } else if (btn === 2) {
         toggleFlag(clickedKey);
       }

@@ -19,23 +19,49 @@
   padding: 0;
 }
 
-html,
+html {
+  width: 100%;
+  height: 100%;
+  height: -webkit-fill-available;
+  min-height: 100lvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
 body {
   width: 100%;
   height: 100%;
+  min-height: 100vh;
+  min-height: 100lvh;
+  min-height: -webkit-fill-available;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #viewport {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: calc(-1 * env(safe-area-inset-top, 0px));
+  right: calc(-1 * env(safe-area-inset-right, 0px));
+  bottom: calc(-1 * env(safe-area-inset-bottom, 0px) - 2px);
+  left: calc(-1 * env(safe-area-inset-left, 0px));
+  min-height: 100lvh;
+  min-height: calc(100vh + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
   cursor: grab;
+  touch-action: none;
+}
+
+#viewport canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 #viewport.dragging {
@@ -1832,4 +1858,272 @@ body.in-start-menu #bottom-hud {
 
 .hidden {
   display: none !important;
+}
+
+/* Unified Desktop vs. Mobile / iPhone Responsive Controls */
+.mobile-only-dock,
+.mobile-only-block,
+.drawer-mobile-only {
+  display: none !important;
+}
+
+.mobile-bottom-dock {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px max(14px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(14px, env(safe-area-inset-left, 0px));
+  background: transparent;
+  pointer-events: none;
+}
+
+.mobile-bottom-dock > * {
+  pointer-events: auto;
+}
+
+.mobile-action-bar {
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.touch-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  min-height: 40px;
+  width: 100%;
+  border-radius: 12px;
+  background: rgba(15, 24, 44, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: #e0f2fe;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.touch-pill:active {
+  transform: scale(0.96);
+}
+
+.touch-pill.active {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.94), rgba(6, 182, 212, 0.94));
+  border-color: #67e8f9;
+  color: #031522;
+}
+
+.touch-pill-flag.active {
+  background: linear-gradient(135deg, #dc2626, #ef4444);
+  border-color: #fca5a5;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.5);
+}
+
+.ios-install-tip {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+@media (max-width: 780px), (hover: none) and (pointer: coarse) {
+  .desktop-only,
+  .desktop-only-flex,
+  .drawer-desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only-dock {
+    display: flex !important;
+  }
+
+  .mobile-only-block {
+    display: block !important;
+  }
+
+  .drawer-mobile-only.drawer-title {
+    display: inline !important;
+  }
+
+  .drawer-mobile-only.drawer-grid {
+    display: grid !important;
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  #hud-left {
+    top: calc(env(safe-area-inset-top, 0px) + 22px);
+    left: max(10px, env(safe-area-inset-left, 0px));
+    width: clamp(142px, 41vw, 174px);
+    padding: 6px 7px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+
+  .brand-row {
+    display: none;
+  }
+
+  .controls-row {
+    gap: 5px;
+  }
+
+  #hud-left select {
+    padding: 4px 5px;
+    font-size: clamp(10px, 2.75vw, 11.5px);
+    min-width: 0;
+    border-radius: 7px;
+  }
+
+  #hud-left #btn-new {
+    padding: 4px 7px;
+    font-size: clamp(10px, 2.75vw, 11.5px);
+    border-radius: 7px;
+    flex-shrink: 0;
+  }
+
+  .time-card {
+    padding: 3px 7px;
+    border-radius: 8px;
+  }
+
+  .time-card .stat-label {
+    font-size: clamp(8.5px, 2.3vw, 9.5px);
+  }
+
+  .time-val {
+    font-size: clamp(11.5px, 3.1vw, 13px);
+  }
+
+  #hud-right {
+    top: calc(env(safe-area-inset-top, 0px) + 22px);
+    right: max(10px, env(safe-area-inset-right, 0px));
+    padding: 6px 7px;
+    border-radius: 12px;
+  }
+
+  .map-actions {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .btn-icon {
+    padding: 5px 7px;
+    font-size: clamp(10px, 2.75vw, 11.5px);
+    border-radius: 7px;
+  }
+
+  .race-bar {
+    top: calc(env(safe-area-inset-top, 0px) + 94px);
+    max-width: calc(100vw - 20px);
+    padding: 4px 8px;
+    gap: 4px;
+    font-size: clamp(10px, 2.7vw, 11px);
+  }
+
+  .racer-pill {
+    padding: 2px 6px;
+    gap: 4px;
+  }
+
+  .racer-pill .profile-avatar-badge {
+    width: 19px;
+    height: 19px;
+    font-size: 10.5px;
+  }
+
+  .inspect-bar {
+    top: calc(env(safe-area-inset-top, 0px) + 94px);
+    max-width: calc(100vw - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: clamp(11px, 2.9vw, 12px);
+  }
+
+  #bottom-hud {
+    bottom: 0;
+    left: 0;
+    right: 0;
+    transform: none;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .mobile-bottom-dock {
+    padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 18px) max(12px, env(safe-area-inset-left, 0px));
+  }
+
+  .mobile-action-bar .controls-bar-toggle,
+  .mobile-action-bar .touch-pill {
+    width: 100%;
+    justify-content: center;
+    border-radius: 12px;
+    padding: 8px 8px;
+    font-size: clamp(11px, 3vw, 12.5px);
+    min-height: 40px;
+  }
+
+  .toast {
+    font-size: clamp(11px, 3vw, 12px);
+    padding: 7px 12px;
+    max-width: calc(100vw - 24px);
+  }
+
+  .modal-backdrop {
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  }
+
+  .modal-card {
+    padding: 18px 15px;
+    gap: 11px;
+    max-height: 86dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-card h2 {
+    font-size: clamp(19px, 5.2vw, 22px);
+    padding-right: 68px;
+  }
+
+  .modal-desc {
+    font-size: clamp(12px, 3.2vw, 13px);
+  }
+
+  .start-mode-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .start-mode-btn {
+    padding: 10px 6px;
+    font-size: clamp(11.5px, 3.1vw, 13px);
+  }
+
+  .battle-move-btn {
+    padding: 12px 6px 10px;
+    min-height: 90px;
+  }
+
+  .controls-drawer {
+    max-height: 55dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 13px 14px;
+    width: calc(100vw - 24px);
+  }
 }
