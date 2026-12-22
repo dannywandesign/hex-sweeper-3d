@@ -15,6 +15,9 @@ import {
   BATTLE_ROUND_MS,
   BATTLE_SUDDEN_DEATH_MS,
   BATTLE_IMMUNITY_MS,
+  CROSSFIRE_ALLOWED_DIFFICULTIES,
+  sanitizeDifficultyForMode,
+  assignDistinctCrossfireColors,
   clampDisplayName,
   getBattleMove,
   assignCrossfireCorners,
@@ -339,6 +342,9 @@ function applyProfileToUIAndScene() {
 
   scene3d.setCharacterAppearance('player', playerProfile);
   scene3d.setBackgroundTheme(playerProfile.theme);
+  if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
+    refreshCrossfireDistinctColors();
+  }
 
   updateRaceHUD();
   if (inWaitingRoom) {
@@ -394,6 +400,51 @@ let waitingDiffId = 'medium';
 let waitingGameMode = 'classic'; // 'classic' | 'crossfire'
 let activeGameMode = 'classic'; // mode of the currently running match
 let crossfireAssignments = null; // playerId -> { playerId, slot, cornerName, startKey, goalKey, playerSeed }
+let crossfireColorMap = {}; // playerId -> distinct signature color in Crossfire Duel
+
+function getEffectivePlayerColor(playerId) {
+  if (raceMode && raceType === 'online' && activeGameMode === 'crossfire' && crossfireColorMap[playerId]) {
+    return crossfireColorMap[playerId];
+  }
+  if (playerId === raceSession.localClientId) {
+    return playerProfile.jacketColor || '#0ea5e9';
+  }
+  return onlinePeers.get(playerId)?.jacketColor || '#f43f5e';
+}
+
+function refreshCrossfireDistinctColors() {
+  if (!raceMode || raceType !== 'online' || activeGameMode !== 'crossfire') {
+    crossfireColorMap = {};
+    scene3d.setPlayerCrossfireBadge({ visible: false });
+    return;
+  }
+  const orderedIds = [raceSession.localClientId, ...[...onlinePeers.keys()].sort()];
+  const preferred = { [raceSession.localClientId]: playerProfile.jacketColor };
+  for (const peer of onlinePeers.values()) {
+    preferred[peer.id] = peer.jacketColor;
+  }
+  crossfireColorMap = assignDistinctCrossfireColors(orderedIds, preferred);
+  const myColor = getEffectivePlayerColor(raceSession.localClientId);
+  const myIcon = normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON);
+  scene3d.setCharacterAppearance('player', { ...playerProfile, jacketColor: myColor });
+  scene3d.setPlayerCrossfireBadge({
+    visible: true,
+    label: `${myIcon} YOU`,
+    color: myColor,
+  });
+  for (const peer of onlinePeers.values()) {
+    const peerColor = getEffectivePlayerColor(peer.id);
+    scene3d.upsertRemotePlayer(peer.id, {
+      name: peer.name,
+      icon: peer.icon,
+      jacketColor: peerColor,
+      skinColor: peer.skinColor,
+      hairColor: peer.hairColor,
+      cellKey: peer.currentCellKey || peer.startKey,
+      visible: peer.alive,
+    });
+  }
+}
 let selectedAiLevel = 'medium';
 let aiRival = null;
 let aiThinkTimer = null;
@@ -629,11 +680,13 @@ const raceSession = new RaceSession({
     raceType = null;
     activeGameMode = 'classic';
     crossfireAssignments = null;
+    crossfireColorMap = {};
     aiRival = null;
     inWaitingRoom = false;
     raceBar.classList.add('hidden');
     overlayEnd.classList.add('hidden');
     scene3d.setRivalVisible(false);
+    scene3d.setPlayerCrossfireBadge({ visible: false });
     scene3d.clearRemotePlayers();
     diffSelect.disabled = false;
     btnNew.disabled = false;
@@ -667,15 +720,7 @@ const raceSession = new RaceSession({
       sender.skinColor = msg.profile.skinColor || sender.skinColor;
       sender.hairColor = msg.profile.hairColor || sender.hairColor;
       if (raceMode && raceType === 'online' && activeGameMode === 'crossfire') {
-        scene3d.upsertRemotePlayer(sender.id, {
-          name: sender.name,
-          icon: sender.icon,
-          jacketColor: sender.jacketColor,
-          skinColor: sender.skinColor,
-          hairColor: sender.hairColor,
-          cellKey: sender.currentCellKey,
-          visible: sender.alive,
-        });
+        refreshCrossfireDistinctColors();
       }
       updateRaceHUD();
       if (inWaitingRoom) {
@@ -689,12 +734,12 @@ const raceSession = new RaceSession({
           msg.hostId
         );
       }
-      if (DIFFICULTIES[msg.difficultyId]) {
-        waitingDiffId = msg.difficultyId;
-        waitingDiffSelect.value = waitingDiffId;
-      }
       if (msg.gameMode && GAME_MODES[msg.gameMode]) {
         waitingGameMode = msg.gameMode;
+      }
+      if (DIFFICULTIES[msg.difficultyId]) {
+        waitingDiffId = sanitizeDifficultyForMode(msg.difficultyId, waitingGameMode);
+        waitingDiffSelect.value = waitingDiffId;
       }
       if (inWaitingRoom) {
         renderWaitingRoomState();
@@ -728,9 +773,11 @@ const raceSession = new RaceSession({
         raceMode = false;
         activeGameMode = 'classic';
         crossfireAssignments = null;
+        crossfireColorMap = {};
         raceBar.classList.add('hidden');
         overlayEnd.classList.add('hidden');
         scene3d.setRivalVisible(false);
+        scene3d.setPlayerCrossfireBadge({ visible: false });
         scene3d.clearRemotePlayers();
         inWaitingRoom = true;
         if (msg.difficultyId && DIFFICULTIES[msg.difficultyId]) {
@@ -942,8 +989,8 @@ function updateRaceHUD() {
 
   const youPill = makeRacerPillEl({
     icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
-    borderColor: playerProfile.jacketColor,
-    name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
+    borderColor: getEffectivePlayerColor(raceSession.localClientId),
+    name: `${normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME)} (You)`,
     distance: getMyDistanceToExit(),
     isYou: true,
   });
@@ -975,7 +1022,7 @@ function updateRaceHUD() {
       racePlayersListEl.appendChild(
         makeRacerPillEl({
           icon: normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
-          borderColor: peer.jacketColor,
+          borderColor: getEffectivePlayerColor(peer.id),
           name: normalizeDisplayName(peer.name, 'Player'),
           distance: peer.distanceToExit,
         })
@@ -1007,7 +1054,7 @@ function getCombatantProfile(playerId) {
       id: playerId,
       name: normalizeDisplayName(playerProfile.name, DEFAULT_DISPLAY_NAME),
       icon: normalizeProfileIcon(playerProfile.icon, DEFAULT_PROFILE_ICON),
-      color: playerProfile.jacketColor || '#0ea5e9',
+      color: getEffectivePlayerColor(playerId),
     };
   }
   const peer = onlinePeers.get(playerId);
@@ -1016,7 +1063,7 @@ function getCombatantProfile(playerId) {
       id: playerId,
       name: normalizeDisplayName(peer.name, 'Player'),
       icon: normalizeProfileIcon(peer.icon, DEFAULT_PROFILE_ICON),
-      color: peer.jacketColor || '#f43f5e',
+      color: getEffectivePlayerColor(playerId),
     };
   }
   return {
@@ -1865,13 +1912,17 @@ function startNewGame(
 
 function launchHostOnlineMatch() {
   if (!raceSession.connected || raceSession.role !== 'host') return;
-  const difficultyId = waitingDiffId || waitingDiffSelect.value || 'medium';
   const gameMode = waitingGameMode === 'crossfire' ? 'crossfire' : 'classic';
+  const difficultyId = sanitizeDifficultyForMode(
+    waitingDiffId || waitingDiffSelect.value || 'medium',
+    gameMode
+  );
+  waitingDiffId = difficultyId;
   const seed = randomMazeSeed();
 
   let assignments = null;
   if (gameMode === 'crossfire') {
-    const radius = (DIFFICULTIES[difficultyId] || DIFFICULTIES.medium).radius;
+    const radius = (DIFFICULTIES[difficultyId] || DIFFICULTIES.large).radius;
     const orderedIds = [raceSession.localClientId, ...[...onlinePeers.keys()].sort()];
     assignments = assignCrossfireCorners(orderedIds, radius, seed);
   }
@@ -1892,6 +1943,7 @@ function beginSyncedRace(
   raceMode = true;
   raceType = type;
   activeGameMode = type === 'online' && gameMode === 'crossfire' ? 'crossfire' : 'classic';
+  const resolvedDiffId = sanitizeDifficultyForMode(difficultyId, activeGameMode);
   crossfireAssignments = activeGameMode === 'crossfire' ? assignments : null;
 
   startedModalOpen = false;
@@ -1920,7 +1972,7 @@ function beginSyncedRace(
   const myAssign =
     activeGameMode === 'crossfire' ? crossfireAssignments?.[raceSession.localClientId] : null;
   const effectiveSeed = myAssign ? myAssign.playerSeed : seed;
-  startNewGame(difficultyId, effectiveSeed, {
+  startNewGame(resolvedDiffId, effectiveSeed, {
     isRace: true,
     startKey: myAssign?.startKey || null,
     goalKey: myAssign?.goalKey || null,
@@ -1929,23 +1981,12 @@ function beginSyncedRace(
   if (type === 'online') {
     publishCurrentRoomToDirectory(true);
     if (activeGameMode === 'crossfire') {
-      for (const peer of onlinePeers.values()) {
-        scene3d.upsertRemotePlayer(peer.id, {
-          name: peer.name,
-          icon: peer.icon,
-          jacketColor: peer.jacketColor,
-          skinColor: peer.skinColor,
-          hairColor: peer.hairColor,
-          cellKey: peer.currentCellKey || peer.startKey,
-          visible: true,
-        });
-      }
-      showToast(
-        '⚔️ Crossfire Duel! Unique mazes — land on an opponent to trigger a Hex Clash!',
-        'safe',
-        3600
-      );
+      refreshCrossfireDistinctColors();
+    } else {
+      scene3d.setPlayerCrossfireBadge({ visible: false });
     }
+  } else {
+    scene3d.setPlayerCrossfireBadge({ visible: false });
   }
 
   if (type === 'ai') {
@@ -2051,10 +2092,12 @@ function leaveRaceMode(sendDisconnect = true) {
   raceType = null;
   activeGameMode = 'classic';
   crossfireAssignments = null;
+  crossfireColorMap = {};
   aiRival = null;
   inWaitingRoom = false;
   raceBar.classList.add('hidden');
   scene3d.setRivalVisible(false);
+  scene3d.setPlayerCrossfireBadge({ visible: false });
   scene3d.clearRemotePlayers();
   diffSelect.disabled = false;
   btnNew.disabled = false;
@@ -2096,9 +2139,6 @@ function revealSafeRoom(cellKey, { silent = false } = {}) {
 
   if (!silent && newlyRevealed.length > 0) {
     newlyRevealed.forEach((_, idx) => sfx.playSafeReveal(idx));
-    if (newlyRevealed.length > 1) {
-      showToast(`Clear chamber! ${newlyRevealed.length} connected safe rooms unlocked.`, 'safe', 2200);
-    }
   }
 
   updateRaceHUD();
@@ -2126,7 +2166,6 @@ function handleRoomClick(cellKey) {
 
   if (flags.has(cellKey)) {
     sfx.playBlocked();
-    showToast('Room is locked with a Bomb Flag! Right-click or press A to unflag first.', 'warn', 2400);
     return;
   }
 
@@ -2815,8 +2854,17 @@ function renderWaitingRoomState() {
       modeInfo.id === 'crossfire' ? '⚔️ Crossfire Duel' : '🏁 Classic Race';
   }
 
+  // Enforce Hard+ minimum board size for Crossfire Duel (disable Easy & Medium since they're too small!)
+  const isCrossfire = modeInfo.id === 'crossfire';
+  for (const opt of waitingDiffSelect.options) {
+    const disallowed = isCrossfire && !CROSSFIRE_ALLOWED_DIFFICULTIES.includes(opt.value);
+    opt.disabled = disallowed;
+    opt.hidden = disallowed;
+  }
+  waitingDiffId = sanitizeDifficultyForMode(waitingDiffId, modeInfo.id);
+  const resolvedDiff = DIFFICULTIES[waitingDiffId] || DIFFICULTIES.large;
   waitingDiffSelect.value = waitingDiffId;
-  guestDiffLabel.textContent = diff.label;
+  guestDiffLabel.textContent = resolvedDiff.label;
 
   if (isHost) {
     btnHostStartRace.disabled = !connected;
@@ -3116,6 +3164,7 @@ waitingModeBtns.forEach((btn) => {
     const nextMode = btn.dataset.gameMode === 'crossfire' ? 'crossfire' : 'classic';
     if (waitingGameMode === nextMode) return;
     waitingGameMode = nextMode;
+    waitingDiffId = sanitizeDifficultyForMode(waitingDiffId, waitingGameMode);
     renderWaitingRoomState();
     publishCurrentRoomToDirectory(false);
     if (raceSession.connected) {
@@ -3131,7 +3180,8 @@ waitingModeBtns.forEach((btn) => {
 
 waitingDiffSelect.addEventListener('change', () => {
   if (raceSession.role !== 'host') return;
-  waitingDiffId = waitingDiffSelect.value;
+  waitingDiffId = sanitizeDifficultyForMode(waitingDiffSelect.value, waitingGameMode);
+  waitingDiffSelect.value = waitingDiffId;
   publishCurrentRoomToDirectory(false);
   if (raceSession.connected) {
     raceSession.send({
@@ -3241,9 +3291,11 @@ btnBackWaiting.addEventListener('click', () => {
   raceMode = false;
   activeGameMode = 'classic';
   crossfireAssignments = null;
+  crossfireColorMap = {};
   raceBar.classList.add('hidden');
   overlayEnd.classList.add('hidden');
   scene3d.setRivalVisible(false);
+  scene3d.setPlayerCrossfireBadge({ visible: false });
   scene3d.clearRemotePlayers();
 
   inWaitingRoom = true;

@@ -27,6 +27,9 @@ import {
   MAX_CROSSFIRE_PLAYERS,
   MAX_DISPLAY_NAME_LENGTH,
   BATTLE_IMMUNITY_MS,
+  CROSSFIRE_ALLOWED_DIFFICULTIES,
+  sanitizeDifficultyForMode,
+  assignDistinctCrossfireColors,
   clampDisplayName,
   assignCrossfireCorners,
   isBattleSafeTile,
@@ -442,4 +445,27 @@ test('multiplayer rematch voting requires unanimous consensus across 2 and 3+ pl
     votedCount: 2,
     totalCount: 2,
   });
+});
+
+test('Crossfire Duel disallows Easy & Medium boards and assigns distinct player colors', () => {
+  assert.deepEqual(CROSSFIRE_ALLOWED_DIFFICULTIES, ['large', 'honeycomb', 'extreme']);
+  // Easy & Medium are promoted to Hard ('large') for Crossfire Duel
+  assert.equal(sanitizeDifficultyForMode('small', 'crossfire'), 'large');
+  assert.equal(sanitizeDifficultyForMode('medium', 'crossfire'), 'large');
+  // Hard / Expert / Master remain untouched
+  assert.equal(sanitizeDifficultyForMode('large', 'crossfire'), 'large');
+  assert.equal(sanitizeDifficultyForMode('honeycomb', 'crossfire'), 'honeycomb');
+  assert.equal(sanitizeDifficultyForMode('extreme', 'crossfire'), 'extreme');
+  // Classic Race still allows Easy & Medium
+  assert.equal(sanitizeDifficultyForMode('small', 'classic'), 'small');
+  assert.equal(sanitizeDifficultyForMode('medium', 'classic'), 'medium');
+
+  // Even when 3 players choose the exact same Profile color, Crossfire assigns 3 unique colors!
+  const colors = assignDistinctCrossfireColors(['p1', 'p2', 'p3'], {
+    p1: '#0ea5e9',
+    p2: '#0ea5e9',
+    p3: '#0ea5e9',
+  });
+  assert.equal(colors.p1, '#0ea5e9');
+  assert.equal(new Set(Object.values(colors)).size, 3);
 });

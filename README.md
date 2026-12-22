@@ -18,7 +18,7 @@ Use the **Menu** button in the top-right toolbar at any time to return to the St
 - **6 Walls = 6 Neighbors:** Each revealed room displays how many of its 6 directly adjacent hexagonal rooms contain a bomb (blank rooms have `0` adjacent bombs and cascade open automatically).
 - **Guaranteed No-Guess Solvable Paths:** Every generated board is verified by a reachability-aware logical solver (single-room + pairwise overlap deduction), guaranteeing a logically deducible safe route from **START** to **EXIT** that always requires opening at least one `?` room with zero forced guesses.
 - **Bomb Explosions:** Landing on a bomb in **Solo** mode shatters your character immediately; in **Multiplayer** or **VS AI** mode, it triggers a **6-second penalty** before restarting you back at **START** (and auto-flags that bomb room).
-- **Always-Readable Room Numbers:** When your 3D character stands on a numbered room, that room's clue shifts cleanly to the side inside the hexagon so it is never hidden behind your piece.
+- **Always-Readable Room Numbers & Endpoints:** When your large 3D character stands on a numbered room, that room's clue floats clearly **above your character's head**, and **START** / **EXIT** float cleanly beside their outer hex rims so they are never hidden behind your piece.
 
 ## Difficulties
 | Difficulty | Rooms |
@@ -38,14 +38,14 @@ Click **Profile** in the top-right toolbar to customize and save:
   - **Deep Space:** Starry cosmos backdrop, **Cosmic Cat** (glowing ears, whiskers, astro-collar, star-tip tail), and violet plasma singularity bombs
   - **Cyber Grid:** Stepped neon canyon backdrop, **Neon Night Owl** (glowing cyan eyes, golden beak, neon-trimmed wings), and magenta wireframe glitch-cube bombs
   - **Emerald Aurora:** Bioluminescent aurora landscape, **Enchanted Forest Stag** (branching glowing emerald antlers), and toxic spore-pod bombs
-  - **Volcanic Dusk:** Molten volcanic terrain, **Magma Dragon** (obsidian horns, fiery spread wings, dorsal spikes, spade tail), and cracked obsidian magma-boulder bombs
+  - **Volcanic Dusk:** Molten volcanic terrain, **Magma Dragon** (wingless obsidian-horned dragon with fiery dorsal spikes and spade tail), and cracked obsidian magma-boulder bombs
   - **Arctic Frost:** Snowy glacial peaks, **Polar Bear** (snowy fur, round ears, button nose, cozy accent scarf), and 6-pointed crystalline frost-star bombs
 
 ## Multiplayer (Local, Host & Join)
 Choose **Multiplayer** from the Start menu to play with 2–6 players across **Local**, **Host**, or **Join** tabs (including full cross-play with the [iPhone / Mobile PWA](https://dannywandesign.github.io/hex-sweeper-3d-mobile/)):
 - **Two Multiplayer Game Modes (Host Controlled in Waiting Room):**
   - **Classic Race:** All players race on the exact same maze from **START** to **EXIT** with separate fog of war. Opponents remain hidden from your 3D board while the top bar tracks everyone's live distance to **EXIT**.
-  - **Crossfire Duel (2–6 Players):** Players spawn on opposite corners of the hexagon (2P West ↔ East, 3P opposite + 3rd corner, 4–6P paired across all 3 opposite axes) so your opponent's **START** is your **EXIT**. Every player gets their own **unique guaranteed-solvable maze**, all players' 3D moves are **visible live** across the honeycomb (hover over any opponent to see their name), and landing on the same non-Start/non-Exit tile triggers a **2-way to 6-way Hex Clash** battle (`Strike`, `Shield`, `Surge` with Sudden Death tiebreaker). Only the winner stays alive (receiving a **3-second post-battle shield**), while everyone else explodes and returns to their **START**.
+  - **Crossfire Duel (2–6 Players, Hard / Expert / Master Boards):** Players spawn on opposite corners of the hexagon (2P West ↔ East, 3P opposite + 3rd corner, 4–6P paired across all 3 opposite axes) so your opponent's **START** is your **EXIT**. Easy and Medium boards are disabled so there's plenty of room to duel. Every player gets their own **unique guaranteed-solvable maze**, **distinct signature color**, and a **floating overhead identity tag** (`YOU` on yourself, colored name/icon pills on opponents) so it is always obvious who's who. Landing on the same non-Start/non-Exit tile triggers a **2-way to 6-way Hex Clash** battle (`Strike`, `Shield`, `Surge` with Sudden Death tiebreaker) where the winner stays alive with a **3-second shield** and everyone else explodes back to **START**.
 - **Open Rooms Browser (Local & Online):** Open rooms appear in a stable, non-flickering list showing host info, mode, difficulty, and player count. Rooms automatically re-open for new players as soon as a match finishes.
 - **Host Controls & Unanimous Rematch Voting:** Inside the Waiting Room, the Host chooses Game Mode and Maze Difficulty, can transfer Host (**Make Host**), or **Kick** players. After a match ends, everyone can click **Vote Rematch** to automatically launch a brand-new maze together once all players vote.
 

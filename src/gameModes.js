@@ -5,6 +5,15 @@ export const MAX_DISPLAY_NAME_LENGTH = 12;
 export const BATTLE_ROUND_MS = 6000;
 export const BATTLE_SUDDEN_DEATH_MS = 5000;
 export const BATTLE_IMMUNITY_MS = 3000;
+export const CROSSFIRE_ALLOWED_DIFFICULTIES = ['large', 'honeycomb', 'extreme'];
+export const CROSSFIRE_DISTINCT_COLORS = [
+  '#0ea5e9',
+  '#f43f5e',
+  '#f59e0b',
+  '#10b981',
+  '#a855f7',
+  '#fb923c',
+];
 
 export const GAME_MODES = {
   classic: {
@@ -17,9 +26,45 @@ export const GAME_MODES = {
     id: 'crossfire',
     label: 'Crossfire Duel',
     shortLabel: 'Crossfire',
-    desc: 'Opposite hexagon corners (max 6 players), unique mazes for each player, live visible moves, and 2–6 player Hex Clash battles on shared tiles!',
+    desc: 'Opposite hexagon corners (max 6 players, Hard / Expert / Master boards), unique mazes for each player, live visible moves, and 2–6 player Hex Clash battles on shared tiles!',
   },
 };
+
+/**
+ * Enforces minimum board size for Crossfire Duel (Hard / Expert / Master only — Easy & Medium are too small).
+ */
+export function sanitizeDifficultyForMode(difficultyId, gameMode = 'classic') {
+  const valid = difficultyId || 'medium';
+  if (gameMode === 'crossfire' && !CROSSFIRE_ALLOWED_DIFFICULTIES.includes(valid)) {
+    return 'large';
+  }
+  return valid;
+}
+
+/**
+ * Guarantees every player in Crossfire Duel receives a visually distinct signature color
+ * so players can tell who's who immediately even if two people picked the same Profile color.
+ */
+export function assignDistinctCrossfireColors(orderedPlayerIds, preferredColorsById = {}) {
+  const result = {};
+  const used = new Set();
+  const ids = [...new Set(orderedPlayerIds || [])].filter(Boolean);
+
+  for (const id of ids) {
+    const rawPref = String(preferredColorsById[id] || '').trim().toLowerCase();
+    if (rawPref && !used.has(rawPref)) {
+      result[id] = rawPref;
+      used.add(rawPref);
+    } else {
+      const nextColor =
+        CROSSFIRE_DISTINCT_COLORS.find((c) => !used.has(c.toLowerCase())) ||
+        CROSSFIRE_DISTINCT_COLORS[used.size % CROSSFIRE_DISTINCT_COLORS.length];
+      result[id] = nextColor;
+      used.add(nextColor.toLowerCase());
+    }
+  }
+  return result;
+}
 
 export const BATTLE_MOVES = [
   {

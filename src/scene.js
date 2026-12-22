@@ -482,6 +482,155 @@ function createHexRingGeometry(innerR, outerR) {
   return geo;
 }
 
+function makeFloatingClueTexture(numberText, color) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(7, 13, 28, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 22;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 132px "Segoe UI", system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 12;
+  ctx.fillText(String(numberText), cx, cy + 5);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeEndpointMarkerTexture(label, accentColor, bgColor) {
+  const w = 384;
+  const h = 152;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+
+  const pad = 16;
+  const r = 34;
+  const x = pad;
+  const y = pad;
+  const rw = w - pad * 2;
+  const rh = h - pad * 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + rw - r, y);
+  ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
+  ctx.lineTo(x + rw, y + rh - r);
+  ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+  ctx.lineTo(x + r, y + rh);
+  ctx.quadraticCurveTo(x, y + rh, x, y + rh - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = accentColor;
+  ctx.shadowColor = accentColor;
+  ctx.shadowBlur = 18;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = accentColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 72px "Segoe UI", system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 10;
+  ctx.fillText(label, w / 2, h / 2 + 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeIdentityTagTexture(label, accentColor, { isYou = false } = {}) {
+  const w = 448;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+
+  const pad = 14;
+  const r = 46;
+  const x = pad;
+  const y = pad;
+  const rw = w - pad * 2;
+  const rh = h - pad * 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + rw - r, y);
+  ctx.quadraticCurveTo(x + rw, y, x + rw, y + r);
+  ctx.lineTo(x + rw, y + rh - r);
+  ctx.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+  ctx.lineTo(x + r, y + rh);
+  ctx.quadraticCurveTo(x, y + rh, x, y + rh - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = isYou ? 'rgba(6, 28, 44, 0.95)' : 'rgba(11, 17, 32, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = isYou ? 11 : 9;
+  ctx.strokeStyle = accentColor || '#38bdf8';
+  ctx.shadowColor = accentColor || '#38bdf8';
+  ctx.shadowBlur = 16;
+  ctx.stroke();
+  ctx.restore();
+
+  // Crisp colored indicator dot on left
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x + 48, h / 2, 18, 0, Math.PI * 2);
+  ctx.fillStyle = accentColor || '#38bdf8';
+  ctx.shadowColor = accentColor || '#38bdf8';
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = isYou ? '#f8fafc' : '#f1f5f9';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fontSize = label.length > 10 ? 44 : 50;
+  ctx.font = `900 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 8;
+  ctx.fillText(label, w / 2 + 18, h / 2 + 3);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeHexFloorTexture(
   text,
   subtext,
@@ -717,6 +866,42 @@ export class HoneycombScene {
     this.shakeTime = 0;
     this.shakeIntensity = 0;
 
+    // Floating overhead clue textures (1..6) so standing on a numbered hex shows the clue cleanly ABOVE the player!
+    this.floatingClueTextures = new Map();
+    for (let n = 1; n <= 6; n++) {
+      this.floatingClueTextures.set(n, makeFloatingClueTexture(String(n), CLUE_COLORS[n]));
+    }
+    this.startMarkerTex = makeEndpointMarkerTexture('START', '#34d399', 'rgba(5, 36, 28, 0.94)');
+    this.exitMarkerTex = makeEndpointMarkerTexture('EXIT', '#fbbf24', 'rgba(42, 27, 4, 0.94)');
+    this.startMarkerSprite = null;
+    this.exitMarkerSprite = null;
+
+    this.playerClueSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.floatingClueTextures.get(1),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      })
+    );
+    this.playerClueSprite.scale.set(3.5, 3.5, 1);
+    this.playerClueSprite.position.set(0, 7.3, 0);
+    this.playerClueSprite.renderOrder = 12;
+    this.playerClueSprite.visible = false;
+
+    this.playerIdentitySprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeIdentityTagTexture('YOU', '#0ea5e9', { isYou: true }),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      })
+    );
+    this.playerIdentitySprite.scale.set(6.4, 1.85, 1);
+    this.playerIdentitySprite.position.set(0, 7.6, 0);
+    this.playerIdentitySprite.renderOrder = 13;
+    this.playerIdentitySprite.visible = false;
+
     this.hoveredKey = null;
     this.hoverRing = null;
     this.character = this._createCharacterPiece({
@@ -725,6 +910,7 @@ export class HoneycombScene {
       hairColor: '#1e293b',
       themeId: this.activeThemeId,
     });
+    this.character.add(this.playerClueSprite, this.playerIdentitySprite);
     this.characterPos = new THREE.Vector3(0, 0, 0);
     this.characterJumpHeight = 0;
     this.characterYaw = Math.PI / 2;
@@ -2001,11 +2187,11 @@ export class HoneycombScene {
         root.add(mainBeam, upperFork, browTine);
       }
     } else if (themeId === 'volcanic') {
-      // Volcanic Dusk -> Magma Dragon (obsidian horns, spread fiery bat wings, dorsal spikes, spade tail)
+      // Volcanic Dusk -> Wingless Magma Dragon (obsidian horns, fiery snout, armored belly, dorsal lava spikes, spade tail)
       const scaleMat = new THREE.MeshStandardMaterial({
         color: '#2b1418',
         emissive: '#7c2d12',
-        emissiveIntensity: 0.32,
+        emissiveIntensity: 0.34,
         roughness: 0.55,
         metalness: 0.35,
         flatShading: true,
@@ -2015,13 +2201,6 @@ export class HoneycombScene {
         emissive: '#ea580c',
         emissiveIntensity: 0.95,
         roughness: 0.25,
-      });
-      const wingMembraneMat = new THREE.MeshStandardMaterial({
-        color: '#dc2626',
-        emissive: '#f97316',
-        emissiveIntensity: 0.55,
-        roughness: 0.4,
-        side: THREE.DoubleSide,
       });
       const eyeMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
 
@@ -2035,26 +2214,21 @@ export class HoneycombScene {
         root.add(leg, claw);
       }
 
-      // Armored dragon torso + accent belly plates
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.94, 0.66), scaleMat);
+      // Armored dragon torso + accent belly plates + sturdy clawed forelimbs (no wings!)
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.96, 0.68), scaleMat);
       torso.position.set(0, 1.06, 0);
-      const belly = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.78, 0.16), matJacket);
-      belly.position.set(0, 1.04, 0.32);
+      const belly = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.78, 0.16), matJacket);
+      belly.position.set(0, 1.04, 0.33);
       root.add(torso, belly);
 
-      // Spread bat-like dragon wings
-      const wingGeo = new THREE.BoxGeometry(0.95, 0.76, 0.07);
-      const sparGeo = new THREE.BoxGeometry(0.98, 0.1, 0.12);
-      for (const sx of [-1, 1]) {
-        const wing = new THREE.Mesh(wingGeo, wingMembraneMat);
-        wing.position.set(sx * 0.82, 1.4, -0.34);
-        wing.rotation.y = sx * -0.45;
-        wing.rotation.z = sx * 0.25;
-        const spar = new THREE.Mesh(sparGeo, scaleMat);
-        spar.position.set(sx * 0.82, 1.74, -0.32);
-        spar.rotation.y = sx * -0.45;
-        spar.rotation.z = sx * 0.25;
-        root.add(wing, spar);
+      const armGeo = new THREE.BoxGeometry(0.18, 0.48, 0.2);
+      for (const sx of [-0.48, 0.48]) {
+        const arm = new THREE.Mesh(armGeo, scaleMat);
+        arm.position.set(sx, 1.18, 0.18);
+        arm.rotation.x = -0.45;
+        const armClaw = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 0.22), lavaMat);
+        armClaw.position.set(sx, 0.98, 0.32);
+        root.add(arm, armClaw);
       }
 
       // Dragon head, snout, glowing eyes & curved horns
@@ -2065,30 +2239,30 @@ export class HoneycombScene {
       root.add(head, snout);
 
       const eyeGeo = new THREE.BoxGeometry(0.11, 0.08, 0.08);
-      const hornGeo = new THREE.ConeGeometry(0.11, 0.56, 5);
+      const hornGeo = new THREE.ConeGeometry(0.11, 0.58, 5);
       for (const sx of [-1, 1]) {
         const eye = new THREE.Mesh(eyeGeo, eyeMat);
         eye.position.set(sx * 0.24, 1.9, 0.4);
         const horn = new THREE.Mesh(hornGeo, lavaMat);
-        horn.position.set(sx * 0.24, 2.26, -0.06);
+        horn.position.set(sx * 0.24, 2.28, -0.06);
         horn.rotation.x = -0.58;
         horn.rotation.z = sx * -0.25;
         root.add(eye, horn);
       }
 
       // Dorsal spine ridge + spiked dragon tail
-      const spikeGeo = new THREE.ConeGeometry(0.09, 0.28, 4);
-      for (let i = 0; i < 3; i++) {
+      const spikeGeo = new THREE.ConeGeometry(0.1, 0.32, 4);
+      for (let i = 0; i < 4; i++) {
         const sp = new THREE.Mesh(spikeGeo, lavaMat);
-        sp.position.set(0, 1.54 - i * 0.34, -0.4);
+        sp.position.set(0, 1.66 - i * 0.3, -0.4);
         sp.rotation.x = -Math.PI / 2;
         root.add(sp);
       }
-      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 6), scaleMat);
-      tail.position.set(0, 0.52, -0.78);
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.12, 6), scaleMat);
+      tail.position.set(0, 0.52, -0.8);
       tail.rotation.x = -1.25;
-      const tailSpade = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), lavaMat);
-      tailSpade.position.set(0, 0.34, -1.25);
+      const tailSpade = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), lavaMat);
+      tailSpade.position.set(0, 0.32, -1.3);
       root.add(tail, tailSpade);
     } else {
       // Arctic Frost -> Polar Bear (chunky snowy bear body, round bear ears, snout + black button nose, cozy scarf!)
@@ -2196,17 +2370,17 @@ export class HoneycombScene {
     themeId = 'default',
   } = {}) {
     const group = new THREE.Group();
-    const PLAYER_SCALE = 1.62;
+    const PLAYER_SCALE = 2.45;
 
-    // Clean crisp base rings scaled to match the bold larger player model
-    const haloGeo = new THREE.RingGeometry(0.96, 1.3, 24);
+    // Clean bold base rings scaled to frame the giant 3D player model cleanly inside the hex
+    const haloGeo = new THREE.RingGeometry(1.42, 1.92, 24);
     haloGeo.rotateX(-Math.PI / 2);
     const halo = new THREE.Mesh(
       haloGeo,
       new THREE.MeshBasicMaterial({
         color: jacketColor,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -2214,14 +2388,14 @@ export class HoneycombScene {
     halo.position.y = 0.08;
     group.add(halo);
 
-    const innerRimGeo = new THREE.RingGeometry(0.84, 0.96, 24);
+    const innerRimGeo = new THREE.RingGeometry(1.24, 1.42, 24);
     innerRimGeo.rotateX(-Math.PI / 2);
     const innerRim = new THREE.Mesh(
       innerRimGeo,
       new THREE.MeshBasicMaterial({
         color: '#f8fafc',
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.95,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -2463,8 +2637,28 @@ export class HoneycombScene {
     this.teleportRings = [];
     this.hoveredKey = null;
     this.hoverRing = null;
+    this.startMarkerSprite = null;
+    this.exitMarkerSprite = null;
     this.fxLight.intensity = 0;
     this.clearRemotePlayers();
+  }
+
+  setPlayerCrossfireBadge({ visible = false, label = 'YOU', color = '#0ea5e9' } = {}) {
+    if (!this.playerIdentitySprite) return;
+    if (!visible) {
+      this.playerIdentitySprite.visible = false;
+      return;
+    }
+    const key = `${label}|${color}`;
+    if (this.playerIdentitySprite.userData.tagKey !== key) {
+      if (this.playerIdentitySprite.material.map) {
+        this.playerIdentitySprite.material.map.dispose();
+      }
+      this.playerIdentitySprite.material.map = makeIdentityTagTexture(label, color, { isYou: true });
+      this.playerIdentitySprite.material.needsUpdate = true;
+      this.playerIdentitySprite.userData.tagKey = key;
+    }
+    this.playerIdentitySprite.visible = true;
   }
 
   _cellSurfaceY(cellKey) {
@@ -2504,19 +2698,36 @@ export class HoneycombScene {
         hairColor,
         themeId: this.activeThemeId,
       });
-      // Invisible generous hover hit cylinder around the larger character so hovering reveals their name cleanly!
+      // Invisible generous hover hit cylinder around the bigger character so hovering reveals their name cleanly!
       const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.75, 1.75, 4.4, 10),
+        new THREE.CylinderGeometry(2.35, 2.35, 6.4, 10),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      hitMesh.position.y = 2.2;
+      hitMesh.position.y = 3.2;
       hitMesh.userData = { remotePeerId: peerId };
       group.add(hitMesh);
+
+      // Clear color-coded identity badge floating above each opponent in Crossfire Duel so it's obvious who's who!
+      const tagLabel = `${icon ? `${icon} ` : ''}${name}`.trim();
+      const tagSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: makeIdentityTagTexture(tagLabel, jacketColor, { isYou: false }),
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      tagSprite.scale.set(6.8, 1.95, 1);
+      tagSprite.position.set(0, 7.6, 0);
+      tagSprite.renderOrder = 13;
+      tagSprite.userData.tagKey = `${tagLabel}|${jacketColor}`;
+      group.add(tagSprite);
 
       entry = {
         peerId,
         group,
         hitMesh,
+        tagSprite,
         name,
         icon,
         jacketColor,
@@ -2549,6 +2760,20 @@ export class HoneycombScene {
         matSkin.emissive.set(skinColor);
       }
       if (hairColor) matHair.color.set(hairColor);
+
+      // Refresh Crossfire opponent floating identity pill if name/icon/color changed
+      if (entry.tagSprite) {
+        const tagLabel = `${icon ? `${icon} ` : ''}${name}`.trim();
+        const tagKey = `${tagLabel}|${jacketColor}`;
+        if (entry.tagSprite.userData.tagKey !== tagKey) {
+          if (entry.tagSprite.material.map) entry.tagSprite.material.map.dispose();
+          entry.tagSprite.material.map = makeIdentityTagTexture(tagLabel, jacketColor, {
+            isYou: false,
+          });
+          entry.tagSprite.material.needsUpdate = true;
+          entry.tagSprite.userData.tagKey = tagKey;
+        }
+      }
 
       if (!entry.group.parent) {
         this.boardGroup.add(entry.group);
@@ -2944,6 +3169,31 @@ export class HoneycombScene {
     this.shockwaveRing = null;
     this.boardGroup.add(this.character);
     this.boardGroup.add(this.rivalCharacter);
+
+    // 6. Always-visible floating START & EXIT signs placed cleanly just outside their outer hex rims (never covered by giant player models!)
+    const placeEndpointSign = (cellKey, texture) => {
+      const cell = board.cells.get(cellKey);
+      if (!cell) return null;
+      const { x, z } = hexToWorld(cell.q, cell.r);
+      const len = Math.hypot(x, z) || 1;
+      const outX = (x / len) * (HEX_RADIUS_WORLD * 1.14);
+      const outZ = (z / len) * (HEX_RADIUS_WORLD * 1.14);
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: texture,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      sprite.position.set(x + outX, 3.2, z + outZ);
+      sprite.scale.set(6.2, 2.45, 1);
+      sprite.renderOrder = 11;
+      this.boardGroup.add(sprite);
+      return sprite;
+    };
+    this.startMarkerSprite = placeEndpointSign(board.startKey, this.startMarkerTex);
+    this.exitMarkerSprite = placeEndpointSign(board.goalKey, this.exitMarkerTex);
   }
 
   respawnPlayer() {
@@ -3222,17 +3472,13 @@ export class HoneycombScene {
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
-        room.badgeMesh.visible = true;
-        room.badgeMat.map = this.floorTextures.get('goal');
-        room.badgeMat.needsUpdate = true;
+        room.badgeMesh.visible = false;
         room.pickMesh.position.y = 0.05;
       } else if (isStart) {
         room.lidMesh.visible = false;
         room.flagGroup.visible = false;
         room.bombGroup.visible = false;
-        room.badgeMesh.visible = true;
-        room.badgeMat.map = this.floorTextures.get('start');
-        room.badgeMat.needsUpdate = true;
+        room.badgeMesh.visible = false;
         room.pickMesh.position.y = 0.05;
       } else if (isVisited) {
         room.lidMesh.visible = false;
@@ -3244,8 +3490,7 @@ export class HoneycombScene {
           room.badgeMesh.visible = false;
         } else {
           room.badgeMesh.visible = true;
-          const texKey = key === currentRoomKey ? `clue-side-${clue}` : `clue-${clue}`;
-          room.badgeMat.map = this.floorTextures.get(texKey);
+          room.badgeMat.map = this.floorTextures.get(`clue-${clue}`);
           room.badgeMat.needsUpdate = true;
         }
         room.pickMesh.position.y = 0.05;
@@ -3287,6 +3532,31 @@ export class HoneycombScene {
       else if (cellsArr.includes(board.startKey)) col = '#34d399';
       else if (cellsArr.includes(board.goalKey)) col = '#eab308';
       post.capMat.color.set(col);
+    }
+
+    // 5. Float the current room's number cleanly ABOVE the player's head whenever standing on a numbered hex!
+    if (this.playerClueSprite) {
+      const curClue =
+        currentRoomKey &&
+        currentRoomKey !== board.startKey &&
+        currentRoomKey !== board.goalKey &&
+        visited.has(currentRoomKey) &&
+        !gameOver
+          ? board.clues.get(currentRoomKey) || 0
+          : 0;
+      if (curClue >= 1 && curClue <= 6 && this.character.visible) {
+        this.playerClueSprite.material.map = this.floatingClueTextures.get(curClue);
+        this.playerClueSprite.material.needsUpdate = true;
+        this.playerClueSprite.visible = true;
+        if (this.playerIdentitySprite) {
+          this.playerIdentitySprite.position.y = 10.1;
+        }
+      } else {
+        this.playerClueSprite.visible = false;
+        if (this.playerIdentitySprite) {
+          this.playerIdentitySprite.position.y = 7.6;
+        }
+      }
     }
   }
 
@@ -3399,7 +3669,7 @@ export class HoneycombScene {
     if (!piece || !piece.visible || !piece.userData) return;
     const {
       bodyGroup,
-      baseScale = 1.62,
+      baseScale = 2.45,
       halo,
       innerRim,
       leftArmPivot,
